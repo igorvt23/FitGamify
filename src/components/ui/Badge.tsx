@@ -1,12 +1,12 @@
 import React from "react";
-import { StyleSheet, Text, View, ViewStyle } from "react-native";
+import { StyleSheet, Text, View, StyleProp, ViewStyle } from "react-native";
 
 import { useTheme } from "../../theme/useTheme";
 
 type BadgeProps = {
   label: string;
   variant?: "success" | "warning" | "neutral";
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 };
 
 export function Badge({ label, variant = "neutral", style }: BadgeProps) {

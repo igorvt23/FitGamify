@@ -27,6 +27,10 @@ Use estas paths para as imagens que voce enviou:
 - `docs/screenshots/tela-home-planos.png`
 - `docs/screenshots/tela-desempenho-dashboard.png`
 
+## Regras de negócio
+
+As regras do app (check-in, sequência, conquistas, níveis do mascote, backup etc.) estão documentadas em [docs/REGRAS_DE_NEGOCIO.md](./docs/REGRAS_DE_NEGOCIO.md).
+
 ## Requisitos
 
 - Node.js 20 ou 22 LTS (evite Node 24 no Expo CLI)
@@ -69,7 +73,7 @@ Use estas paths para as imagens que voce enviou:
 - Gamificação com conquistas
 - Dashboard com estatísticas, gráfico e mini calendario de histórico
 - Tema claro/escuro
-- PT-BR e EN
+- PT-BR, EN e ES
 - Offline-first com SQLite local
 - Login por email/senha (Supabase)
 - Backup/restauração em nuvem por usuario (Supabase)
@@ -79,7 +83,7 @@ Use estas paths para as imagens que voce enviou:
 Para não perder dados ao trocar/apagar app:
 
 1. Crie um projeto no Supabase.
-2. Rode o SQL de [supabase.sql](d:/ESTUDOS/Projetos/FitGamify/supabase.sql) no SQL Editor.
+2. Rode o SQL de [supabase.sql](./supabase.sql) no SQL Editor.
 3. Preencha no `.env`:
    - `EXPO_PUBLIC_SUPABASE_URL`
    - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
@@ -106,7 +110,7 @@ Use `--tunnel` quando o celular não consegue acessar sua rede local.
    - `npm install -g eas-cli`
 2. Faca login na Expo:
    - `eas login`
-3. Gere APK com o perfil `preview` (ja configurado em [eas.json](d:/ESTUDOS/Projetos/FitGamify/eas.json)):
+3. Gere APK com o perfil `preview` (ja configurado em [eas.json](./eas.json)):
    - `eas build --platform android --profile preview`
 4. Ao terminar, abra o link do build no navegador e baixe o `.apk`.
 5. No Android, permita instalação de fontes desconhecidas para o navegador/gerenciador usado.

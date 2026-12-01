@@ -230,8 +230,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       syncTimer.current = setTimeout(() => {
         syncTimer.current = null;
         void (async () => {
-          const payload = await exportBackupPayload();
-          await pushBackup(authUser.id, payload);
+          try {
+            const payload = await exportBackupPayload();
+            await pushBackup(authUser.id, payload);
+          } catch (error) {
+            // Sem internet ou Supabase indisponível: o app segue offline e tenta de novo na próxima alteração.
+            const message = error instanceof Error ? error.message : "Falha no backup automatico";
+            await logError("auto-sync", message).catch(() => undefined);
+          }
         })();
       }, delayMs);
     },

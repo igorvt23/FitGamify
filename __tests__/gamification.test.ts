@@ -51,3 +51,39 @@ describe("resolveNewAchievements", () => {
     expect(result.some((entry) => entry.code === "workout_50")).toBe(true);
   });
 });
+
+describe("resolveNewAchievements – casos extras", () => {
+  it("não desbloqueia nada sem treinos e sem sequência", () => {
+    const result = resolveNewAchievements({ completedSessions: [], currentStreak: 0, unlockedCodes: new Set(), t });
+    expect(result).toEqual([]);
+  });
+
+  it("conta apenas sessões com check-in", () => {
+    const sessions = buildCompletedSessions(10).map((session, index) =>
+      index < 9 ? session : { ...session, checkedInAtIso: null }
+    );
+    const result = resolveNewAchievements({ completedSessions: sessions, currentStreak: 0, unlockedCodes: new Set(), t });
+    expect(result.some((entry) => entry.code === "workout_10")).toBe(false);
+    expect(result.some((entry) => entry.code === "first_checkin")).toBe(true);
+  });
+
+  it("respeita os limites exatos de sequência", () => {
+    const codes = (streak: number) =>
+      resolveNewAchievements({ completedSessions: [], currentStreak: streak, unlockedCodes: new Set(), t }).map((e) => e.code);
+    expect(codes(2)).not.toContain("streak_3");
+    expect(codes(3)).toContain("streak_3");
+    expect(codes(6)).not.toContain("streak_7");
+    expect(codes(7)).toEqual(expect.arrayContaining(["streak_3", "streak_7"]));
+  });
+
+  it("gera ids únicos e textos traduzidos", () => {
+    const result = resolveNewAchievements({
+      completedSessions: buildCompletedSessions(50),
+      currentStreak: 30,
+      unlockedCodes: new Set(),
+      t
+    });
+    expect(new Set(result.map((entry) => entry.id)).size).toBe(result.length);
+    expect(result.find((entry) => entry.code === "first_checkin")?.title).toBe("achievement.first.title");
+  });
+});

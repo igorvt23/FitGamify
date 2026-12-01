@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, ViewStyle } from "react-native";
+import { Pressable, StyleSheet, Text, StyleProp, ViewStyle } from "react-native";
 
 import { useTheme } from "../../theme/useTheme";
 
@@ -7,7 +7,7 @@ type ChipProps = {
   label: string;
   selected?: boolean;
   onPress?: () => void;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 };
 
 export function Chip({ label, selected, onPress, style }: ChipProps) {

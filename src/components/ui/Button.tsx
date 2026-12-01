@@ -1,5 +1,5 @@
 import React from "react";
-import { Pressable, StyleSheet, Text, View, ViewStyle } from "react-native";
+import { Pressable, StyleProp, StyleSheet, Text, View, ViewStyle } from "react-native";
 
 import { useTheme } from "../../theme/useTheme";
 
@@ -11,7 +11,7 @@ type ButtonProps = {
   label: string;
   onPress?: () => void;
   disabled?: boolean;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
   variant?: ButtonVariant;
   size?: ButtonSize;
   leftIcon?: React.ReactNode;
