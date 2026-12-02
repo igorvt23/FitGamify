@@ -1,6 +1,9 @@
 import { AppLanguage, FitnessGoal } from "../types";
 import { normalizeFitnessGoal } from "./fitnessGoal";
 
+/** Quantos dias de ofensiva são necessários para subir um nível. */
+export const OFFENSIVE_DAYS_PER_LEVEL = 7;
+
 type LocalizedText = Record<AppLanguage, string>;
 
 export type OffensiveLevel = {
@@ -280,7 +283,8 @@ export const OFFENSIVE_LEVELS: OffensiveLevel[] = LEVEL_TITLES_PT.map((ptTitle, 
   return {
     level,
     phase: getPhaseByLevel(level),
-    requiredOffensiveDays: level * 7,
+    // Dias de ofensiva necessários para ALCANÇAR este nível (nível 1 = 0 dias, nível 2 = 7 dias...).
+    requiredOffensiveDays: (level - 1) * OFFENSIVE_DAYS_PER_LEVEL,
     imageHrefByGoal: {
       lose: getOffensiveLevelImageHrefByGoal(level, "lose"),
       gain: getOffensiveLevelImageHrefByGoal(level, "gain"),
@@ -295,8 +299,8 @@ export const OFFENSIVE_LEVELS: OffensiveLevel[] = LEVEL_TITLES_PT.map((ptTitle, 
 });
 
 export function getOffensiveLevelByDays(offensiveDays: number) {
-  const normalizedDays = Math.max(0, Math.floor(offensiveDays));
-  const levelNumber = Math.max(1, Math.min(OFFENSIVE_LEVELS.length, Math.floor(normalizedDays / 7) + 1));
+  const normalizedDays = normalizeOffensiveDays(offensiveDays);
+  const levelNumber = Math.max(1, Math.min(OFFENSIVE_LEVELS.length, Math.floor(normalizedDays / OFFENSIVE_DAYS_PER_LEVEL) + 1));
   return OFFENSIVE_LEVELS[levelNumber - 1];
 }
 
@@ -331,7 +335,11 @@ export function getOffensiveDaysToNextLevel(offensiveDays: number) {
   if (current.level >= OFFENSIVE_LEVELS.length) {
     return 0;
   }
-  return Math.max(0, current.requiredOffensiveDays + 7 - Math.max(0, Math.floor(offensiveDays)));
+  return Math.max(0, current.requiredOffensiveDays + OFFENSIVE_DAYS_PER_LEVEL - normalizeOffensiveDays(offensiveDays));
+}
+
+function normalizeOffensiveDays(offensiveDays: number) {
+  return Number.isFinite(offensiveDays) ? Math.max(0, Math.floor(offensiveDays)) : 0;
 }
 
 function getPhaseByLevel(level: number): OffensiveLevel["phase"] {
@@ -348,4 +356,23 @@ function getPhaseByLevel(level: number): OffensiveLevel["phase"] {
     return 4;
   }
   return 5;
+}
+
+/**
+ * Conta os dias de ofensiva do ano: dias DISTINTOS do ano informado com pelo menos
+ * um treino com check-in. Vários treinos no mesmo dia contam como um único dia.
+ * O contador zera na virada do ano (reset anual do avatar).
+ */
+export function countOffensiveDaysInYear(
+  sessions: { dateIso: string; checkedInAtIso: string | null }[],
+  year: number
+): number {
+  const prefix = `${year}-`;
+  const days = new Set<string>();
+  for (const session of sessions) {
+    if (session.checkedInAtIso && session.dateIso.startsWith(prefix)) {
+      days.add(session.dateIso.slice(0, 10));
+    }
+  }
+  return days.size;
 }

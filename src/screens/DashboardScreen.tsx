@@ -12,18 +12,13 @@ import { ProgressBar } from "../components/ui/ProgressBar";
 import { Badge } from "../components/ui/Badge";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
+  countOffensiveDaysInYear,
   getOffensiveDaysToNextLevel,
   getOffensiveLevelByDays,
   getOffensiveLevelImageHrefByGoal,
   getOffensiveLevelTitle
 } from "../core/offensiveLevels";
-import { normalizeFitnessGoal } from "../core/fitnessGoal";
-import fatLevel01Image from "../img/fat/level_01.png";
-import fatLevel02Image from "../img/fat/level_02.png";
-import skinnyLevel01Image from "../img/skinny/level_01.png";
-import skinnyLevel02Image from "../img/skinny/level_02.png";
-import inShapeLevel01Image from "../img/in_shape/level_01.png";
-import inShapeLevel02Image from "../img/in_shape/level_02.png";
+import { OFFENSIVE_LOCAL_IMAGE_SOURCES } from "../core/offensiveImageSources";
 
 export function DashboardScreen() {
   const { t } = useI18n();
@@ -34,7 +29,7 @@ export function DashboardScreen() {
 
   const recordedSessions = useMemo(() => sessions.filter(hasRecordedData), [sessions]);
   const completedWorkoutsCountCurrentYear = useMemo(
-    () => sessions.filter((item) => Boolean(item.checkedInAtIso) && item.dateIso.startsWith(`${currentYear}-`)).length,
+    () => countOffensiveDaysInYear(sessions, currentYear),
     [currentYear, sessions]
   );
   const calendarBaseDate = useMemo(() => new Date(), []);
@@ -345,15 +340,6 @@ function localDateIso(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-const OFFENSIVE_LOCAL_IMAGE_SOURCES: Record<string, ImageSourcePropType> = {
-  "../img/fat/level_01.png": fatLevel01Image,
-  "../img/fat/level_02.png": fatLevel02Image,
-  "../img/skinny/level_01.png": skinnyLevel01Image,
-  "../img/skinny/level_02.png": skinnyLevel02Image,
-  "../img/in_shape/level_01.png": inShapeLevel01Image,
-  "../img/in_shape/level_02.png": inShapeLevel02Image
-};
-
 function resolveOffensiveImageSource(imageHref: string, goal?: string | null, level?: number): ImageSourcePropType | null {
   if (!imageHref) {
     return resolveOffensiveImageFallback(goal, level);
@@ -368,24 +354,9 @@ function resolveOffensiveImageSource(imageHref: string, goal?: string | null, le
   return resolveOffensiveImageFallback(goal, level);
 }
 
-function resolveOffensiveImageFallback(goal?: string | null, level?: number): ImageSourcePropType {
-  const normalizedGoal = normalizeFitnessGoal(goal);
-  const normalizedLevel = (typeof level === "number" && level <= 1 ? 1 : 2) as 1 | 2;
-  const fallbackByGoal = {
-    lose: {
-      1: fatLevel01Image,
-      2: fatLevel02Image
-    },
-    gain: {
-      1: skinnyLevel01Image,
-      2: skinnyLevel02Image
-    },
-    maintain: {
-      1: inShapeLevel01Image,
-      2: inShapeLevel02Image
-    }
-  } as const;
-  return fallbackByGoal[normalizedGoal][normalizedLevel];
+function resolveOffensiveImageFallback(goal?: string | null, level?: number): ImageSourcePropType | null {
+  const fallbackHref = getOffensiveLevelImageHrefByGoal(typeof level === "number" && level > 0 ? level : 1, goal);
+  return OFFENSIVE_LOCAL_IMAGE_SOURCES[fallbackHref] ?? null;
 }
 
 const styles = StyleSheet.create({

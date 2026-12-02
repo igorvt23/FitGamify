@@ -1,11 +1,11 @@
 import React from "react";
-import { Animated, StyleSheet, View, ViewStyle } from "react-native";
+import { Animated, StyleSheet, View, StyleProp, ViewStyle } from "react-native";
 
 import { useTheme } from "../../theme/useTheme";
 
 type ProgressBarProps = {
   value: number;
-  style?: ViewStyle;
+  style?: StyleProp<ViewStyle>;
 };
 
 export function ProgressBar({ value, style }: ProgressBarProps) {
