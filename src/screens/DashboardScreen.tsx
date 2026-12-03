@@ -13,27 +13,23 @@ import { ProgressBar } from "../components/ui/ProgressBar";
 import { Badge } from "../components/ui/Badge";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
-  countOffensiveDaysInYear,
   getOffensiveDaysToNextLevel,
   getOffensiveLevelByDays,
   getOffensiveLevelTitle
 } from "../core/offensiveLevels";
-import { MonkeyAvatar } from "../components/MonkeyAvatar";
-import { useMascot } from "../state/MascotContext";
+import { AnnualMonkeyAvatar } from "../components/AnnualMonkeyAvatar";
+import { getAnnualMascotEvolution } from "../core/annualMascot";
 
 export function DashboardScreen() {
   const { t } = useI18n();
-  const { sessions, achievements, language } = useAppContext();
+  const { sessions, achievements, language, profile } = useAppContext();
   const { colors, typography } = useTheme();
   const insets = useSafeAreaInsets();
   const [contentWidth, setContentWidth] = useState(0);
-  const currentYear = new Date().getFullYear();
 
   const recordedSessions = useMemo(() => sessions.filter(hasRecordedData), [sessions]);
-  const completedWorkoutsCountCurrentYear = useMemo(
-    () => countOffensiveDaysInYear(sessions, currentYear),
-    [currentYear, sessions]
-  );
+  const mascotEvolution = useMemo(() => getAnnualMascotEvolution(sessions, profile?.goal), [profile?.goal, sessions]);
+  const mascotProgress = mascotEvolution.trainingDays;
   const calendarBaseDate = useMemo(() => new Date(), []);
   const month = useMemo(() => buildMonthGrid(calendarBaseDate, recordedSessions), [calendarBaseDate, recordedSessions]);
   const [selectedDateIso, setSelectedDateIso] = useState(localDateIso(new Date()));
@@ -84,8 +80,6 @@ export function DashboardScreen() {
     return { currentAvg, previousAvg, delta };
   }, [recordedSessions]);
 
-  const mascotProgress = useMemo(() => Math.max(0, completedWorkoutsCountCurrentYear), [completedWorkoutsCountCurrentYear]);
-
   const offensiveLevel = useMemo(() => getOffensiveLevelByDays(mascotProgress), [mascotProgress]);
   const offensiveTitle = useMemo(
     () => getOffensiveLevelTitle(offensiveLevel, language),
@@ -95,7 +89,6 @@ export function DashboardScreen() {
     () => getOffensiveDaysToNextLevel(mascotProgress),
     [mascotProgress]
   );
-  const { avatar, stage } = useMascot();
 
   return (
     <ScreenLayout
@@ -108,7 +101,7 @@ export function DashboardScreen() {
       <ResponsivePanel>
       <View style={styles.kpiRow}>
         <Card style={[styles.mascotHeroCard, { backgroundColor: colors.primarySoft }]}>
-          <MonkeyAvatar avatar={avatar} stage={stage} size={130} />
+          <AnnualMonkeyAvatar goal={mascotEvolution.goal} stage={offensiveLevel.level} accessibilityLabel={t("dashboard.offensiveLevel", { level: offensiveLevel.level })} size={130} />
           <Text style={[styles.mascotHeroTitle, { color: colors.text, fontFamily: typography.title }]} numberOfLines={1}>
             {offensiveTitle}
           </Text>

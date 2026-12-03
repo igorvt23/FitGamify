@@ -106,16 +106,17 @@ Implementação: `src/core/gamification.ts`.
 
 ## 5. Ofensiva e níveis do mascote 🧪
 
-### 5.1 Dias de ofensiva
-- **Dia de ofensiva** = dia do ano atual com **pelo menos um** treino com check-in.
-- Vários treinos no mesmo dia contam como **um** dia.
-- O contador **zera na virada do ano** (reset anual do avatar).
+### 5.1 Ciclo do mascote
+- O primeiro ciclo de **12 meses** começa no primeiro check-in válido do histórico.
+- O perfil escolhe a sequência no primeiro ciclo; ao completar 12 meses, o mascote troca para a sequência em forma.
+- Cada ciclo de 12 meses seguinte começa no nível 1 da sequência em forma.
+- Dias de treino anteriores ao início do ciclo atual não avançam seu nível.
 
-Implementação: `countOffensiveDaysInYear` em `src/core/offensiveLevels.ts`.
+Implementação: `getAnnualMascotEvolution` em `src/core/annualMascot.ts`.
 
 ### 5.2 Níveis
-- São **37 níveis**, com títulos em PT-BR, EN e ES.
-- Sobe **1 nível a cada 7 dias** de ofensiva (`OFFENSIVE_DAYS_PER_LEVEL`).
+- São **53 níveis**, com títulos em PT-BR, EN e ES, cobrindo o estágio inicial e 52 evoluções semanais.
+- No Dashboard, sobe **1 nível a cada 7 dias UTC únicos com check-in dentro do ciclo atual** (`getAnnualMascotEvolution` e `OFFENSIVE_DAYS_PER_LEVEL`). Descanso não apaga o nível; o aniversário de 12 meses inicia um novo ciclo no nível 1.
   - Nível 1: 0–6 dias · Nível 2: 7–13 dias · Nível N: a partir de `(N − 1) × 7` dias.
 - `requiredOffensiveDays` = dias mínimos para **alcançar** o nível.
 - "Próximo nível em X dias" = dias que faltam para o próximo nível; no nível máximo mostra "nível máximo".
@@ -131,9 +132,9 @@ Implementação: `countOffensiveDaysInYear` em `src/core/offensiveLevels.ts`.
 | 5 | 31+ |
 
 ### 5.4 Avatar personalizável
-A aparência agora é escolhida no perfil: o mesmo macaco, masculino/feminino, mais magro/encorpado, com/sem óculos. O objetivo de treino não determina o biotipo visual. Há três estágios após 0, 7 e 14 dias UTC com check-in, com mudança de pose/equipamento/medalha; os cálculos de ofensiva anual e objetivos permanecem.
+A aparência da Home e do perfil é escolhida no perfil: o mesmo macaco, masculino/feminino, mais magro/encorpado, com/sem óculos. Há três estágios após 0, 7 e 14 dias UTC com check-in. No Dashboard, o primeiro ciclo usa o objetivo do perfil; os ciclos seguintes usam a spritesheet em forma, com 53 quadros, reiniciada no nível 1.
 
-Assets, persistência e geração: [AVATARES.md](./AVATARES.md). O catálogo anterior de imagens por objetivo permanece nos módulos legados e testes, sem selecionar a imagem da nova interface.
+Assets, limites de quadros, persistência e geração: [AVATARES.md](./AVATARES.md). O Dashboard usa as spritesheets anuais por objetivo; a personalização social permanece independente.
 
 ### 5.5 Normalização do objetivo 🧪
 O objetivo aceita texto livre e é convertido (`normalizeFitnessGoal`), ignorando acentos/maiúsculas:

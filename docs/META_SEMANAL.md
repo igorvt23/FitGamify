@@ -22,7 +22,7 @@ O acompanhamento semanal começa na semana da primeira definição. Antes disso,
 
 XP continua independente da meta: 100 por dia de XP com treino concluído, sem bônus por reduzir a meta. Três dias = 300 XP; sete dias = 700 XP. Mais de uma sessão no mesmo dia de XP não duplica pontos.
 
-A regra de XP em UTC existente foi preservada, inclusive nos desafios: renovação às 00h UTC (21h Brasília). Meta/ofensiva usam o calendário local; a fronteira entre os dias pode diferir. Alterar a meta não muda a pontuação de salas nem as regras do Firebase. XP acumulado e estágios do mascote não são apagados quando a ofensiva quebra. Os 7/14 dias da evolução são acumulados, podendo ocorrer ao longo de várias semanas.
+A regra de XP em UTC existente foi preservada, inclusive nos desafios: renovação às 00h UTC (21h Brasília). Alterar a meta não muda a pontuação de salas nem as regras do Firebase. XP acumulado e estágios da Home não são apagados quando a ofensiva quebra. A Home mantém três estágios aos 0/7/14 dias acumulados. No Dashboard, o primeiro ciclo de 12 meses desde o check-in inicial segue a meta; no aniversário, começa a sequência em forma no nível 1, que reinicia a cada ciclo anual. Cada nível avança após sete dias UTC únicos com check-in no ciclo atual. Detalhes em [AVATARES.md](./AVATARES.md).
 
 ## Fluxo e persistência
 

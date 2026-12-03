@@ -10,7 +10,15 @@ Arquivos finais em `src/img/avatars/`: `m-slim.png`, `m-slim-glasses.png`, `m-br
 
 Evolução própria: 0–6 dias UTC com check-in = iniciante; 7–13 = intermediário; 14+ = avançado. Dias são únicos e derivados do histórico. Não é preciso esperar sete dias corridos sem treino para evoluir; não há perda de acessórios ao trocar de estágio. O biotipo não é usado como medida de sucesso: evolução é pose, confiança, equipamento e medalha. Os níveis/ofensiva anual existentes continuam calculados separadamente.
 
-Home e Dashboard mostram o mesmo avatar e estágio. Amigos/ranking mostram a variante pública no estágio inicial; o total pessoal de dias não é publicado. Não inferir condição física real pelo desenho.
+Home e perfil mantêm o avatar personalizável e seus três estágios. Amigos/ranking mostram a variante pública no estágio inicial; o total pessoal de dias não é publicado. Não inferir condição física real pelo desenho.
+
+## Mascote antigo no Dashboard
+
+O Dashboard usa três spritesheets anuais em `src/img/annual_mascot/`: `fat-year1.png` (emagrecer), `skinny-year1.png` (ganhar massa) e `in-shape-year1.png` (manter), conforme `profile.goal`; sem objetivo, usa manter. Cada PNG transparente contém 53 quadros em uma grade 8×7 (os últimos três espaços são vazios), empacotados localmente pelo Metro.
+
+Primeiro check-in válido → início do ciclo de 12 meses → dias UTC únicos com check-in no ciclo atual → nível e título → quadro da spritesheet. Datas futuras/inválidas e treinos sem check-in são ignorados. O cálculo usa as sessões já carregadas, sem consulta ou gravação adicional no banco.
+
+0–6 dias no ciclo = nível/quadro 1; 7–13 = nível/quadro 2; segue um novo quadro a cada sete dias acumulados. Nos primeiros 12 meses desde o primeiro check-in, usa o objetivo do perfil. Se alcançar a última pose, ela permanece até o fim desse ciclo; no aniversário de 12 meses, começa em forma no nível 1. Todos os ciclos seguintes usam a sequência em forma e reiniciam no nível 1 a cada aniversário. O caminho de emagrecimento começa muito acima do peso e fica progressivamente definido; o de ganho de massa começa extremamente magro e fica forte; a sequência em forma conserva o físico. As expressões evoluem de assustada para determinada e as poses variam aparelhos/atividades. O avatar social e o XP permanecem independentes.
 
 ## Geração e prompts
 
