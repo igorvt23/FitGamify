@@ -9,10 +9,10 @@ export const spacing = {
 } as const;
 
 export const radius = {
-  sm: 12,
-  md: 16,
-  lg: 24,
-  xl: 32,
+  sm: 6,
+  md: 10,
+  lg: 16,
+  xl: 22,
   pill: 999
 } as const;
 
@@ -89,52 +89,53 @@ export type ThemeColors = {
 };
 
 export const lightColors: ThemeColors = {
-  background: palette.slate[50],
-  surface: palette.white,
-  surfaceAlt: "#FEE2E2",
-  surfaceMuted: palette.slate[100],
+  background: "#F2F2F3",
+  surface: "#FFFFFF",
+  surfaceAlt: "#FCE8EB",
+  surfaceMuted: "#E8E8EB",
   surfaceRaised: "#FFFFFF",
-  text: palette.slate[800],
-  textMuted: palette.slate[500],
-  border: palette.slate[200],
-  primary: palette.red[500],
-  primarySoft: "#FEE2E2",
-  primaryStrong: palette.red[600],
-  primaryShadow: palette.red[700],
+  text: "#18181B",
+  textMuted: "#5C5C66",
+  border: "#D4D4DA",
+  primary: "#E33946",
+  primarySoft: "#FCE8EB",
+  primaryStrong: "#B51F31",
+  primaryShadow: "#9B1B2A",
   success: palette.green[500],
   warning: palette.yellow[500],
   danger: palette.red[600],
   chip: palette.white,
   chipText: palette.slate[700],
-  tabBar: palette.white,
-  tabBarBorder: palette.slate[200],
-  inputBg: palette.slate[100]
+  tabBar: "#FFFFFF",
+  tabBarBorder: "#D4D4DA",
+  inputBg: "#F7F7F8"
 };
 
 export const darkColors: ThemeColors = {
-  background: palette.slate[950],
-  surface: palette.slate[900],
-  surfaceAlt: "#2A1A1A",
-  surfaceMuted: palette.slate[800],
-  surfaceRaised: palette.slate[900],
-  text: palette.slate[50],
-  textMuted: palette.slate[400],
-  border: palette.slate[700],
-  primary: palette.red[400],
-  primarySoft: "#3F1D1D",
-  primaryStrong: palette.red[300],
-  primaryShadow: palette.red[700],
+  background: "#0C0C0F",
+  surface: "#141418",
+  surfaceAlt: "#2A1A20",
+  surfaceMuted: "#08080B",
+  surfaceRaised: "#19191F",
+  text: "#F5F5F7",
+  textMuted: "#A9A9B4",
+  border: "#34343F",
+  primary: "#E33946",
+  primarySoft: "#361B24",
+  primaryStrong: "#FF8993",
+  primaryShadow: "#9B1B2A",
   success: "#22C55E",
   warning: "#F59E0B",
   danger: palette.red[400],
   chip: palette.slate[800],
   chipText: palette.slate[200],
-  tabBar: palette.slate[900],
-  tabBarBorder: palette.slate[700],
-  inputBg: palette.slate[800]
+  tabBar: "#111115",
+  tabBarBorder: "#34343F",
+  inputBg: "#101014"
 };
 
 export const typography = {
+  pixel: "PressStart2P_400Regular",
   heading: "Nunito_800ExtraBold",
   title: "Nunito_700Bold",
   body: "Nunito_600SemiBold",

@@ -1,36 +1,43 @@
-import React, { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import React, { useEffect, useMemo, useState } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { ArrowLeft, Mail } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
 import { useTheme } from "../theme/useTheme";
+import { getAuthErrorMessage } from "../core/authErrors";
 import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";
+import { AuthLayout, getAuthPalette, authWebStyles } from "../components/AuthLayout";
 
 type ForgotPasswordNav = StackNavigationProp<RootStackParamList, "ForgotPassword">;
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const APP_LOGO = require("../img/logo_fitgamify.png");
 
 export function ForgotPasswordScreen() {
   const navigation = useNavigation<ForgotPasswordNav>();
   const { t } = useI18n();
   const { recoverPassword } = useAppContext();
-  const { typography, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
-  const palette = useMemo(() => (isDark ? darkPalette : lightPalette), [isDark]);
+  const { typography, isDark, colors } = useTheme();
+  const palette = useMemo(() => ({
+    ...(isDark ? darkPalette : lightPalette),
+    ...getAuthPalette(colors)
+  }), [colors, isDark]);
 
   const [email, setEmail] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!sent) { return; }
+    const timer = setTimeout(() => setSent(false), 60000);
+    return () => clearTimeout(timer);
+  }, [sent]);
   const [message, setMessage] = useState("");
   const [isSuccess, setIsSuccess] = useState(false);
 
   const handleSend = async () => {
-    if (!email.trim()) {
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())) {
       setMessage(t("forgotPassword.invalidEmail"));
       setIsSuccess(false);
       return;
@@ -43,9 +50,9 @@ export function ForgotPasswordScreen() {
       await recoverPassword(email);
       setMessage(t("forgotPassword.success"));
       setIsSuccess(true);
+      setSent(true);
     } catch (error) {
-      const raw = error instanceof Error ? error.message : "";
-      setMessage(raw || t("settings.authError"));
+      setMessage(getAuthErrorMessage(error, t));
       setIsSuccess(false);
     } finally {
       setLoading(false);
@@ -53,21 +60,14 @@ export function ForgotPasswordScreen() {
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.screen }}
-      contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 16, 30) }]}
-      keyboardShouldPersistTaps="handled"
+    <AuthLayout
+      title={t("forgotPassword.title")}
+      subtitle={t("forgotPassword.subtitle")}
+      backgroundColor={palette.screen}
+      titleColor={palette.title}
+      subtitleColor={palette.subtitle}
     >
-      <View style={styles.heroBlock}>
-        <View style={[styles.logoWrap, { backgroundColor: palette.logoBg }]}>
-          <Image source={APP_LOGO} style={styles.logo} resizeMode="contain" />
-        </View>
-
-        <Text style={[styles.title, { color: palette.title, fontFamily: typography.heading }]}>{t("forgotPassword.title")}</Text>
-        <Text style={[styles.subtitle, { color: palette.subtitle, fontFamily: typography.body }]}>{t("forgotPassword.subtitle")}</Text>
-      </View>
-
-      <View style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder, shadowColor: palette.cardShadow }]}>
+      <View style={[styles.card, authWebStyles.card, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder, shadowColor: palette.cardShadow }]}>
         <Text style={[styles.label, { color: palette.label, fontFamily: typography.title }]}>{t("forgotPassword.email")}</Text>
         <Input
           placeholder={t("forgotPassword.emailPlaceholder")}
@@ -82,7 +82,7 @@ export function ForgotPasswordScreen() {
         <Button
           label={loading ? `${t("forgotPassword.send")}...` : t("forgotPassword.send")}
           onPress={() => void handleSend()}
-          disabled={loading}
+          disabled={loading || sent}
           style={[styles.button, { backgroundColor: palette.primaryButton, borderColor: palette.primaryButtonBorder }]}
           leftIcon={<Mail size={16} color="#FFFFFF" />}
         />
@@ -105,7 +105,7 @@ export function ForgotPasswordScreen() {
           </Text>
         ) : null}
       </View>
-    </ScrollView>
+    </AuthLayout>
   );
 }
 
@@ -154,37 +154,6 @@ const darkPalette = {
 } as const;
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 26,
-    paddingBottom: 36,
-    gap: 18
-  },
-  heroBlock: {
-    alignItems: "center",
-    gap: 10
-  },
-  logoWrap: {
-    width: 158,
-    height: 158,
-    borderRadius: 2,
-    alignItems: "center",
-    justifyContent: "center"
-  },
-  logo: {
-    width: 138,
-    height: 138
-  },
-  title: {
-    fontSize: 44,
-    fontWeight: "900",
-    textAlign: "center",
-    lineHeight: 50
-  },
-  subtitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    textAlign: "center"
-  },
   card: {
     borderWidth: 2,
     borderRadius: 26,

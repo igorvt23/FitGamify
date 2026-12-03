@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -10,6 +10,7 @@ import { Input } from "../components/ui/Input";
 import { TEMPLATE_REFRESH_INTERVAL_MONTHS, getTemplatesNeedingRefresh } from "../core/templateRefresh";
 import { useI18n } from "../i18n";
 import { useAppContext } from "../state/AppContext";
+import { ScreenLayout, ResponsiveGrid, ResponsivePanel } from "../components/ResponsiveLayout";
 import { useTheme } from "../theme/useTheme";
 import { TemplateExercise, WorkoutTemplate } from "../types";
 
@@ -314,7 +315,7 @@ export function PlansScreen() {
   };
 
   return (
-    <ScrollView
+    <ScreenLayout
       style={{ backgroundColor: colors.background }}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
@@ -354,12 +355,12 @@ export function PlansScreen() {
           <View style={styles.newPlanBody}>
             <Text style={[styles.label, { color: colors.text }]}>{t("plans.muscleGroup")}</Text>
             <View style={styles.row}>
-              <Input placeholder={t("plans.muscleGroup")} value={muscleGroup} onChangeText={setMuscleGroup} style={styles.flex} />
+              <Input placeholder={t("plans.muscleGroup")} value={muscleGroup} onChangeText={setMuscleGroup} containerStyle={styles.flex} />
               <Input
                 placeholder={t("plans.sequenceNumber")}
                 value={sequenceNumber}
                 onChangeText={setSequenceNumber}
-                style={styles.smallInput}
+                containerStyle={styles.smallInput}
               />
             </View>
 
@@ -367,12 +368,12 @@ export function PlansScreen() {
               <Text style={[styles.miniTitle, { color: colors.text }]}>{t("plans.addExerciseToTemplate")}</Text>
               <Input placeholder={t("plans.exerciseName")} value={exerciseName} onChangeText={setExerciseName} />
               <View style={styles.row}>
-                <Input placeholder={t("plans.repScheme")} value={repScheme} onChangeText={setRepScheme} style={styles.flex} />
+                <Input placeholder={t("plans.repScheme")} value={repScheme} onChangeText={setRepScheme} containerStyle={styles.flex} />
                 <Input
                   placeholder={t("plans.defaultWeightKg")}
                   value={defaultWeightLabel}
                   onChangeText={setDefaultWeightLabel}
-                  style={styles.mediumInput}
+                  containerStyle={styles.mediumInput}
                 />
               </View>
               <Button
@@ -413,6 +414,7 @@ export function PlansScreen() {
           <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: typography.title }]}>{t("plans.registeredWorkouts")}</Text>
         </View>
       </View>
+      <ResponsiveGrid>
       {orderedTemplates.length === 0 ? (
         <Text style={{ color: colors.textMuted }}>{t("plans.noTemplates")}</Text>
       ) : (
@@ -421,7 +423,8 @@ export function PlansScreen() {
           const templateExercises = templateExercisesById[item.id] ?? [];
 
           return (
-            <Card key={item.id} style={styles.planListCard}>
+            <ResponsivePanel key={item.id}>
+            <Card style={styles.planListCard}>
               <Pressable onPress={() => void handleToggleTemplateDetails(item.id)} style={styles.expandPressable} hitSlop={8}>
                 <View style={styles.rowBetween}>
                   <View style={styles.flex}>
@@ -553,7 +556,7 @@ export function PlansScreen() {
                                     }))
                                   }
                                   placeholder={t("plans.repScheme")}
-                                  style={styles.flex}
+                                  containerStyle={styles.flex}
                                 />
                                 <Input
                                   value={exerciseDraft?.defaultWeightLabel ?? normalizeWeightLabel(exercise.defaultWeightLabel)}
@@ -568,7 +571,7 @@ export function PlansScreen() {
                                     }))
                                   }
                                   placeholder={t("plans.defaultWeightKg")}
-                                  style={styles.mediumInput}
+                                  containerStyle={styles.mediumInput}
                                 />
                               </View>
                             </View>
@@ -596,9 +599,12 @@ export function PlansScreen() {
                 </View>
               ) : null}
             </Card>
+            </ResponsivePanel>
           );
         })
       )}
+
+      </ResponsiveGrid>
 
       <View style={styles.sectionHeader}>
         <Text style={[styles.sectionTitle, { color: colors.text, fontFamily: typography.title }]}>{t("plans.registeredExercises")}</Text>
@@ -618,7 +624,7 @@ export function PlansScreen() {
           <Text style={{ color: colors.text }}>{message}</Text>
         </Card>
       ) : null}
-    </ScrollView>
+    </ScreenLayout>
   );
 }
 
@@ -674,7 +680,8 @@ const styles = StyleSheet.create({
     letterSpacing: 0.6
   },
   flex: {
-    flex: 1
+    flex: 1,
+    minWidth: 0
   },
   smallInput: {
     width: 90

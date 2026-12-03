@@ -1,11 +1,12 @@
 import React, { useMemo, useState } from "react";
-import { Dimensions, Image, ImageSourcePropType, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { LineChart } from "react-native-chart-kit";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
 import { WorkoutWithExercises } from "../types";
+import { ScreenLayout, ResponsiveGrid, ResponsivePanel } from "../components/ResponsiveLayout";
 import { useTheme } from "../theme/useTheme";
 import { Card } from "../components/ui/Card";
 import { ProgressBar } from "../components/ui/ProgressBar";
@@ -15,16 +16,17 @@ import {
   countOffensiveDaysInYear,
   getOffensiveDaysToNextLevel,
   getOffensiveLevelByDays,
-  getOffensiveLevelImageHrefByGoal,
   getOffensiveLevelTitle
 } from "../core/offensiveLevels";
-import { OFFENSIVE_LOCAL_IMAGE_SOURCES } from "../core/offensiveImageSources";
+import { MonkeyAvatar } from "../components/MonkeyAvatar";
+import { useMascot } from "../state/MascotContext";
 
 export function DashboardScreen() {
   const { t } = useI18n();
-  const { sessions, achievements, language, profile } = useAppContext();
+  const { sessions, achievements, language } = useAppContext();
   const { colors, typography } = useTheme();
   const insets = useSafeAreaInsets();
+  const [contentWidth, setContentWidth] = useState(0);
   const currentYear = new Date().getFullYear();
 
   const recordedSessions = useMemo(() => sessions.filter(hasRecordedData), [sessions]);
@@ -93,36 +95,20 @@ export function DashboardScreen() {
     () => getOffensiveDaysToNextLevel(mascotProgress),
     [mascotProgress]
   );
-  const offensiveImageHref = useMemo(
-    () => getOffensiveLevelImageHrefByGoal(offensiveLevel.level, profile?.goal),
-    [offensiveLevel.level, profile?.goal]
-  );
-  const offensiveImageSource = useMemo(
-    () => resolveOffensiveImageSource(offensiveImageHref, profile?.goal, offensiveLevel.level),
-    [offensiveImageHref, offensiveLevel.level, profile?.goal]
-  );
+  const { avatar, stage } = useMascot();
 
   return (
-    <ScrollView
+    <ScreenLayout
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 8, 18) }]}
     >
       <Text style={[styles.title, { color: colors.text, fontFamily: typography.heading }]}>{t("dashboard.title")}</Text>
 
+      <ResponsiveGrid>
+      <ResponsivePanel>
       <View style={styles.kpiRow}>
         <Card style={[styles.mascotHeroCard, { backgroundColor: colors.primarySoft }]}>
-          {offensiveImageSource ? (
-            <Image
-              key={`${currentYear}-${offensiveImageHref}`}
-              source={offensiveImageSource}
-              style={styles.mascotHeroImage}
-              resizeMode="contain"
-            />
-          ) : (
-            <View style={[styles.kpiIconWrap, { backgroundColor: colors.surface }]}>
-              <MaterialCommunityIcons name="shield-sword-outline" size={26} color={colors.primary} />
-            </View>
-          )}
+          <MonkeyAvatar avatar={avatar} stage={stage} size={130} />
           <Text style={[styles.mascotHeroTitle, { color: colors.text, fontFamily: typography.title }]} numberOfLines={1}>
             {offensiveTitle}
           </Text>
@@ -164,35 +150,44 @@ export function DashboardScreen() {
         </View>
       </View>
 
+      </ResponsivePanel>
+      <ResponsivePanel>
       <Card>
         <Text style={[styles.cardTitle, { color: colors.text, fontFamily: typography.title }]}>{t("dashboard.chartTitle")}</Text>
         {recordedSessions.length === 0 ? (
           <Text style={{ color: colors.textMuted }}>{t("dashboard.empty")}</Text>
         ) : (
-          <LineChart
-            data={chartData}
-            width={Dimensions.get("window").width - 56}
-            height={220}
-            withDots
-            withInnerLines={false}
-            withOuterLines={false}
-            yAxisSuffix="kg"
-            chartConfig={{
-              backgroundGradientFrom: colors.surface,
-              backgroundGradientTo: colors.surface,
-              decimalPlaces: 0,
-              color: (opacity = 1) => `rgba(225, 29, 72, ${opacity})`,
-              labelColor: (opacity = 1) => `rgba(148, 148, 148, ${opacity})`,
-              propsForBackgroundLines: {
-                stroke: colors.border,
-                strokeDasharray: "4 8"
-              }
-            }}
-            bezier
-            style={{ borderRadius: 16 }}
-          />
+          <View onLayout={(event) => setContentWidth(event.nativeEvent.layout.width)}>
+            {contentWidth > 0 && (
+              <LineChart
+                data={chartData}
+                width={contentWidth}
+                height={220}
+                withDots
+                withInnerLines={false}
+                withOuterLines={false}
+                yAxisSuffix="kg"
+                chartConfig={{
+                  backgroundGradientFrom: colors.surface,
+                  backgroundGradientTo: colors.surface,
+                  decimalPlaces: 0,
+                  color: (opacity = 1) => `rgba(225, 29, 72, ${opacity})`,
+                  labelColor: (opacity = 1) => `rgba(148, 148, 148, ${opacity})`,
+                  propsForBackgroundLines: {
+                    stroke: colors.border,
+                    strokeDasharray: "4 8"
+                  }
+                }}
+                bezier
+                style={{ borderRadius: 16 }}
+              />
+            )}
+          </View>
         )}
       </Card>
+
+      </ResponsivePanel>
+      </ResponsiveGrid>
 
       <Card>
         <View style={styles.rowBetween}>
@@ -214,6 +209,8 @@ export function DashboardScreen() {
         )}
       </Card>
 
+      <ResponsiveGrid>
+      <ResponsivePanel>
       <Card>
         <Text style={[styles.cardTitle, { color: colors.text, fontFamily: typography.title }]}>{t("dashboard.calendarTitle")}</Text>
         <View style={styles.calendarWeekDays}>
@@ -246,6 +243,8 @@ export function DashboardScreen() {
         </View>
       </Card>
 
+      </ResponsivePanel>
+      <ResponsivePanel>
       <Card>
         <Text style={[styles.cardTitle, { color: colors.text, fontFamily: typography.title }]}>
           {t("dashboard.selectedDate")}: {selectedDateIso}
@@ -283,7 +282,9 @@ export function DashboardScreen() {
           })
         )}
       </Card>
-    </ScrollView>
+      </ResponsivePanel>
+      </ResponsiveGrid>
+    </ScreenLayout>
   );
 }
 
@@ -340,25 +341,6 @@ function localDateIso(date: Date) {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
 }
 
-function resolveOffensiveImageSource(imageHref: string, goal?: string | null, level?: number): ImageSourcePropType | null {
-  if (!imageHref) {
-    return resolveOffensiveImageFallback(goal, level);
-  }
-  const localImage = OFFENSIVE_LOCAL_IMAGE_SOURCES[imageHref];
-  if (localImage) {
-    return localImage;
-  }
-  if (/^https?:\/\//i.test(imageHref) || imageHref.startsWith("data:image/")) {
-    return { uri: imageHref };
-  }
-  return resolveOffensiveImageFallback(goal, level);
-}
-
-function resolveOffensiveImageFallback(goal?: string | null, level?: number): ImageSourcePropType | null {
-  const fallbackHref = getOffensiveLevelImageHrefByGoal(typeof level === "number" && level > 0 ? level : 1, goal);
-  return OFFENSIVE_LOCAL_IMAGE_SOURCES[fallbackHref] ?? null;
-}
-
 const styles = StyleSheet.create({
   container: {
     padding: 16,
@@ -385,10 +367,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingHorizontal: 10,
     minHeight: 198
-  },
-  mascotHeroImage: {
-    width: 106,
-    height: 106
   },
   mascotHeroTitle: {
     fontSize: 16,

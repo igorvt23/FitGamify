@@ -9,9 +9,14 @@ As regras marcadas com 🧪 têm testes unitários em `__tests__/`.
 
 O FitGamify é um app **offline-first** de treinos com gamificação:
 
-- Todos os dados ficam no **SQLite local** (`src/db/database.ts`).
-- O **Supabase** é opcional e serve para **login** e **backup em nuvem**.
-- Sem Supabase o app funciona normalmente, mas apagar o app apaga os dados.
+- Treinos, perfil privado, conquistas e preferências ficam no **SQLite local** (`src/db/database.ts`). Avatar e água migram do AsyncStorage antigo; o backup privado sincroniza essas preferências por UID. Dados sociais opt-in ficam em coleções próprias do Firebase.
+- A conexão é aberta com `openDatabaseAsync` dentro de `initDatabase`, antes da criação
+  das tabelas, migrações e carga inicial. Importar o módulo não abre o banco.
+  Isso evita a dependência de `SharedArrayBuffer` da abertura síncrona no navegador.
+  O arquivo continua sendo `fitgamify.db`; dados e regras de migração são preservados.
+  Cobertura: `__tests__/databaseInitialization.test.ts`.
+- O **Firebase** é opcional e serve para **login** e **backup em nuvem**.
+- Sem configuração do Firebase, o SQLite e a interface inicializam, mas o login fica indisponível. Apagar os dados do app apaga o banco local.
 
 ---
 
@@ -53,7 +58,8 @@ Implementação: `src/core/templateRefresh.ts`.
 - Opcionalmente registra a intensidade geral do treino.
 - Após o check-in: atualiza a sequência, verifica conquistas, envia notificação motivacional e agenda backup.
 
-### 3.2 Cálculo da sequência (`calculateUpdatedStreak`)
+### 3.2 Regra diária anterior (`calculateUpdatedStreak`)
+Aplica-se enquanto não houver meta semanal configurada.
 A comparação é por **dia do calendário local**, não por janelas de 24h.
 
 | Último check-in | Resultado | Efeito na sequência |
@@ -63,7 +69,8 @@ A comparação é por **dia do calendário local**, não por janelas de 24h.
 | Ontem | `1` | sequência + 1 |
 | Antes de ontem | `-1` | sequência reinicia em 1 |
 
-### 3.3 Quebra da sequência (`reconcileStreakAfterMissedDay`)
+### 3.3 Quebra da sequência diária anterior (`reconcileStreakAfterMissedDay`)
+Aplica-se somente sem meta semanal.
 - Ao abrir o app (e a cada virada de dia), se o último check-in foi **antes de ontem**, a sequência é **zerada**.
 - Sem check-in anterior ou com data inválida, a sequência é 0.
 - Valores inválidos (negativos, fracionados, NaN) são normalizados para inteiros ≥ 0.
@@ -71,6 +78,9 @@ A comparação é por **dia do calendário local**, não por janelas de 24h.
 Implementação: `src/core/streak.ts` e `refreshAll`/`doCheckIn` em `src/state/AppContext.tsx`.
 
 ---
+
+### 3.4 Frequência semanal e descanso
+Após definir a meta, ofensiva continua em **dias treinados**, acumulando nas semanas cumpridas e incluindo os dias da semana atual. Descanso não zera a sequência; uma semana fechada sem meta cumprida interrompe a sequência anterior. Primeira semana adaptada aos dias restantes; depois vale a meta completa. Definição permitida uma vez por semana, nova edição na segunda, com escolha por quantidade ou dias e preservação de histórico/backup. Regras e exemplos: [META_SEMANAL.md](./META_SEMANAL.md).
 
 ## 4. Conquistas 🧪
 
@@ -120,19 +130,10 @@ Implementação: `countOffensiveDaysInYear` em `src/core/offensiveLevels.ts`.
 | 4 | 24–30 |
 | 5 | 31+ |
 
-### 5.4 Imagem do mascote por objetivo
-O objetivo do perfil define a pasta de imagens:
+### 5.4 Avatar personalizável
+A aparência agora é escolhida no perfil: o mesmo macaco, masculino/feminino, mais magro/encorpado, com/sem óculos. O objetivo de treino não determina o biotipo visual. Há três estágios após 0, 7 e 14 dias UTC com check-in, com mudança de pose/equipamento/medalha; os cálculos de ofensiva anual e objetivos permanecem.
 
-| Objetivo | Pasta | Imagens próprias |
-|----------|-------|------------------|
-| `lose` (emagrecer) | `src/img/fat` | níveis 1–4, depois repete a do nível 4 |
-| `gain` (ganhar massa) | `src/img/skinny` | níveis 1–11, depois repete a do nível 11 |
-| `maintain` (manter) | `src/img/in_shape` | níveis 1–4, depois repete a do nível 4 |
-
-- Toda imagem usada precisa estar registrada em `src/core/offensiveImageSources.ts`
-  (o Metro só empacota imagens com import estático). Há um teste que falha se faltar alguma.
-- **Para adicionar uma imagem nova:** coloque o arquivo na pasta, atualize
-  `OFFENSIVE_LEVEL_IMAGE_HREFS_BY_GOAL` e adicione o import em `offensiveImageSources.ts`.
+Assets, persistência e geração: [AVATARES.md](./AVATARES.md). O catálogo anterior de imagens por objetivo permanece nos módulos legados e testes, sem selecionar a imagem da nova interface.
 
 ### 5.5 Normalização do objetivo 🧪
 O objetivo aceita texto livre e é convertido (`normalizeFitnessGoal`), ignorando acentos/maiúsculas:
@@ -148,25 +149,50 @@ O objetivo aceita texto livre e é convertido (`normalizeFitnessGoal`), ignorand
 - **Lembrete de treino:** semanal, nos dias e horário configurados em Ajustes; desligado ou sem dias = nenhum lembrete.
 - **Renovação de treino:** avisa quando há modelos com mais de 3 meses (ver 2.4).
 - Sem permissão de notificação, nada é agendado.
+- No web, a inicialização não solicita permissão e o agendamento de lembretes é
+  ignorado: o agendamento local usado pelo app é nativo. A abertura do app não
+  depende de responder a uma solicitação de permissão do navegador.
 
 Implementação: `src/services/notifications.ts`.
 
 ---
 
-## 7. Conta e backup em nuvem (Supabase)
-- Login por e-mail/senha, cadastro e recuperação de senha (`src/services/auth.ts`).
-- Backup: o banco local inteiro é exportado (`exportBackupPayload`) e salvo em `user_backups`
-  (um registro por usuário, `upsert` por `user_id`).
-- **Backup automático:** com usuário logado, ~2s após cada alteração. Falhas (offline / Supabase fora do ar)
-  são registradas no log de erros do app e não interrompem o uso.
-- Restauração: baixa o backup do usuário e substitui os dados locais.
-- Segurança: Row Level Security garante que cada usuário só lê/escreve os próprios dados (`supabase.sql`).
+## 7. Conta e backup em nuvem (Firebase)
+- Contas novas no Firebase Authentication com e-mail/senha. Contas e backups do provedor anterior não são importados; o SQLite local é preservado.
+- Cadastro cria o usuário e `user_profiles/{uid}`, envia confirmação por e-mail, encerra a sessão e retorna a Login. Se o envio falhar, a conta já pode existir: entrar e reenviar em Ajustes. Se salvar o perfil falhar, a conta pode já existir; o usuário deve entrar para completar o fluxo.
+- Login aguarda a restauração da sessão persistida. Na web, usa a persistência padrão do Firebase; no Android/iOS, AsyncStorage pelo SDK.
+- Ajustes permite reenviar confirmação, atualizar o estado de verificação e solicitar redefinição para o próprio e-mail. Reenvio tem espera de 60 segundos após sucesso.
+- Recuperação envia um e-mail cujo link abre a página de redefinição hospedada pelo Firebase. Depois de definir a senha, o usuário volta ao app e entra. Não depende de callback para localhost ou deep link nativo.
+- Perfis e backups só podem ser acessados pelo próprio UID, validado no serviço local e nas regras do Firestore (`firestore.rules`). Usuários anônimos e acesso a dados alheios são negados.
+- Após salvar, o backup agrupa alterações por cerca de 2 segundos. Um token de pendência por UID fica no SQLite até a transação do Firebase concluir; a limpeza do token é condicional para não perder alterações feitas durante o envio.
+- Sem rede, o salvamento local não espera o Firebase. A tentativa recomeça ao voltar online, retomar/reabrir o app e entrar na conta; falhas usam espera progressiva até 5 minutos. Ajustes mostra se está local, pendente, enviando ou sem pendências.
+- Na primeira abertura após esta atualização, uma conta antiga sem marcador envia o snapshot local uma vez para recuperar alterações offline da versão anterior. Depois, só alterações novas criam pendências.
+- O snapshot inclui avatar, lembrete de água, tema e idioma, além dos dados existentes. Campos opcionais preservam compatibilidade com backups anteriores. Os dados sociais e logs de erro ficam fora do backup privado.
+- Em conflito entre aparelhos, vence o snapshot cujo envio conclui por último. Não há merge de registros; um snapshot offline antigo pode substituir dados enviados por outro aparelho.
+- O backup é serializado como JSON ASCII e dividido em até 8 documentos de 512 KiB, limite total de 4 MiB. Esse teto evita ultrapassar os limites por documento/requisição do Firestore; excesso gera erro e preserva os dados locais.
+- Manifesto `user_backups/{uid}` contém formato, número de partes e data; partes ficam em `chunks/{index}`. Uma transação grava o conjunto e remove partes antigas excedentes. Falha não publica backup parcial.
+- Restauração lê manifesto e partes em transação para evitar mistura entre versões concorrentes. Conta sem backup retorna `null`. Falhas, partes ausentes e formato inválido interrompem a operação antes de importar dados locais.
+- Restauração exige confirmação, validação profunda antes de SQL e transação SQLite com rollback em falha. Sincronização automática é suspensa durante importação. Sem backup, informa ausência.
+- Restauração válida mantém o comportamento existente: substitui o conteúdo local pelo backup da conta. Não executamos restauração real sobre dados do usuário durante a migração.
+- Sem configuração, o Firebase não é inicializado e não bloqueia a abertura da interface; as mudanças ficam no SQLite local e login/sincronização precisam da configuração.
+- Testes: `auth.test.ts`, `firebase.test.ts`, `authErrors.test.ts`, `cloudBackup.test.ts` e `backupChunks.test.ts`.
+- Configuração e validação manual: [FIREBASE.md](./FIREBASE.md).
 
 ---
 
 ## 8. Idiomas e tema
 - Idiomas: PT-BR, EN, ES (`src/i18n/translations.ts`). Fallback de títulos de nível: PT-BR.
 - Tema claro/escuro (`src/theme`).
+- Interface web: login, cadastro e recuperação usam `src/components/AuthLayout.tsx`.
+  A partir de 900 px, mascote e formulário ficam lado a lado, com conjunto limitado
+  a 960 px e formulário de 420 px. Abaixo disso, usam uma coluna de até 460 px,
+  com rolagem vertical. As regras de autenticação permanecem nas telas existentes.
+- Após login, o web usa conteúdo de até 1200 px e navegação lateral a partir de 1100 px. Abaixo disso, barra arredondada com Home central elevado abre o treino do dia. Painéis usam duas colunas a partir de 700 px. O gráfico mede o próprio card. Detalhes em [INTERFACE.md](./INTERFACE.md).
+- O favicon web usa `src/img/monkey-transparent.png`, sem fundo branco; os ícones
+  de instalação Android/iOS permanecem os originais. O mesmo recorte aparece nas
+  telas de autenticação web. Gerado com imagegen a partir do ícone existente:
+  preservar macaco, faixa e halter; remover fundo branco e arcos decorativos;
+  transparência real, enquadramento quadrado e sem texto.
 
 ---
 
@@ -177,3 +203,7 @@ npm test          # testes unitários
 npm run lint      # lint
 npx tsc --noEmit  # checagem de tipos
 ```
+
+## 10. XP, amizades, salas e água
+
+XP diário, aprovação de amizade/entrada, limites e implantação manual das permissões estão em [GAMIFICACAO_SOCIAL.md](./GAMIFICACAO_SOCIAL.md). XP pessoal é calculado pelos check-ins, sem nova tabela ou contadores duplicados. Salas não acessam backup nem dados físicos. Preferências de avatar/água são por conta/dispositivo; perfil público só é criado por ação explícita do usuário.

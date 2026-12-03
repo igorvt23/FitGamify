@@ -1,142 +1,99 @@
-import { AuthUser, CloudUserProfile, SignUpInput } from "../types";
-import { isSupabaseConfigured, supabase } from "./supabase";
+import { createUserWithEmailAndPassword, reload, sendEmailVerification, sendPasswordResetEmail as sendResetEmail, signInWithEmailAndPassword, signOut } from "firebase/auth";
+import { doc, getDoc, setDoc } from "firebase/firestore";
 
-const PROFILE_TABLE = "user_profiles";
+import { AuthUser, CloudUserProfile, SignUpInput } from "../types";
+import { getFirebaseServices, isFirebaseConfigured, requireCloudUser } from "./firebase";
 
 export async function signUpWithEmail(input: SignUpInput): Promise<void> {
-  if (!isSupabaseConfigured) {
-    throw new Error("Supabase nao configurado no app.json");
-  }
-
-  const { data, error } = await supabase.auth.signUp({
-    email: input.email,
-    password: input.password,
-    options: {
-      data: {
-        full_name: input.fullName,
-        phone: input.phone,
-        age: input.age,
-        height_cm: input.heightCm,
-        weight_kg: input.weightKg
-      }
-    }
-  });
-
-  if (error) {
-    throw error;
-  }
-
-  if (data.user && data.session) {
-    await upsertUserProfile(data.user.id, {
+  const { auth } = getFirebaseServices();
+  const { user } = await createUserWithEmailAndPassword(auth, input.email.trim(), input.password);
+  try {
+    await upsertUserProfile(user.uid, {
       fullName: input.fullName,
-      email: input.email,
+      email: input.email.trim(),
       phone: input.phone,
       age: input.age,
       heightCm: input.heightCm,
       weightKg: input.weightKg
     });
+    auth.languageCode = "pt-BR";
+    try {
+      await sendEmailVerification(user);
+    } catch {
+      throw Object.assign(new Error("Conta criada, mas o e-mail de confirmacao nao foi enviado."), { code: "auth/verification-email-failed" });
+    }
+  } finally {
+    // O cadastro volta para Login; não deve manter uma sessão oculta no SDK.
+    await signOut(auth);
   }
 }
 
 export async function signInWithEmail(email: string, password: string): Promise<AuthUser> {
-  if (!isSupabaseConfigured) {
-    throw new Error("Supabase nao configurado no app.json");
+  const { auth } = getFirebaseServices();
+  const { user } = await signInWithEmailAndPassword(auth, email.trim(), password);
+  if (!user.email) {
+    throw new Error("Falha no login.");
   }
-  const { data, error } = await supabase.auth.signInWithPassword({ email, password });
-  if (error || !data.user?.email) {
-    throw error ?? new Error("Falha no login.");
-  }
-  return { id: data.user.id, email: data.user.email };
+  return { id: user.uid, email: user.email };
 }
 
 export async function signOutCloud() {
-  if (!isSupabaseConfigured) {
-    return;
-  }
-  const { error } = await supabase.auth.signOut();
-  if (error) {
-    throw error;
+  if (isFirebaseConfigured) {
+    await signOut(getFirebaseServices().auth);
   }
 }
 
 export async function sendPasswordResetEmail(email: string): Promise<void> {
-  if (!isSupabaseConfigured) {
-    throw new Error("Supabase nao configurado no app.json");
-  }
+  const { auth } = getFirebaseServices();
+  auth.languageCode = "pt-BR";
+  // O link usa a tela de redefinição hospedada pelo Firebase, também no celular.
+  await sendResetEmail(auth, email.trim());
+}
 
-  const { error } = await supabase.auth.resetPasswordForEmail(email.trim());
-  if (error) {
-    throw error;
+export function getAccountVerificationStatus(): boolean {
+  return isFirebaseConfigured && getFirebaseServices().auth.currentUser?.emailVerified === true;
+}
+
+export async function sendAccountVerificationEmail(): Promise<void> {
+  const { auth } = getFirebaseServices();
+  const user = auth.currentUser;
+  if (!user) {
+    throw Object.assign(new Error("Entre na sua conta."), { code: "auth/requires-recent-login" });
   }
+  if (!user.emailVerified) {
+    auth.languageCode = "pt-BR";
+    await sendEmailVerification(user);
+  }
+}
+
+export async function refreshAccountVerification(): Promise<boolean> {
+  const user = getFirebaseServices().auth.currentUser;
+  if (!user) { return false; }
+  await reload(user);
+  return user.emailVerified;
 }
 
 export async function getCurrentAuthUser(): Promise<AuthUser | null> {
-  if (!isSupabaseConfigured) {
+  if (!isFirebaseConfigured) {
     return null;
   }
-  const sessionResponse = await supabase.auth.getSession();
-  const sessionUser = sessionResponse.data.session?.user;
-  if (sessionUser?.email) {
-    return { id: sessionUser.id, email: sessionUser.email };
-  }
-
-  const { data, error } = await supabase.auth.getUser();
-  if (error || !data.user?.email) {
-    return null;
-  }
-  return { id: data.user.id, email: data.user.email };
+  const { auth } = getFirebaseServices();
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  return user?.email ? { id: user.uid, email: user.email } : null;
 }
 
-export async function upsertUserProfile(
-  userId: string,
-  data: Omit<CloudUserProfile, "id" | "updatedAtIso">
-): Promise<void> {
-  if (!isSupabaseConfigured) {
-    throw new Error("Supabase nao configurado no app.json");
-  }
-
-  const { error } = await supabase.from(PROFILE_TABLE).upsert(
-    {
-      id: userId,
-      full_name: data.fullName,
-      email: data.email,
-      phone: data.phone,
-      age: data.age,
-      height_cm: data.heightCm,
-      weight_kg: data.weightKg,
-      updated_at: new Date().toISOString()
-    },
-    { onConflict: "id" }
-  );
-
-  if (error) {
-    throw error;
-  }
+export async function upsertUserProfile(userId: string, data: Omit<CloudUserProfile, "id" | "updatedAtIso">): Promise<void> {
+  const { database } = requireCloudUser(userId);
+  await setDoc(doc(database, "user_profiles", userId), {
+    ...data,
+    id: userId,
+    updatedAtIso: new Date().toISOString()
+  }, { merge: true });
 }
 
 export async function getUserProfile(userId: string): Promise<CloudUserProfile | null> {
-  if (!isSupabaseConfigured) {
-    return null;
-  }
-
-  const { data, error } = await supabase
-    .from(PROFILE_TABLE)
-    .select("id, full_name, email, phone, age, height_cm, weight_kg, updated_at")
-    .eq("id", userId)
-    .single();
-
-  if (error || !data) {
-    return null;
-  }
-
-  return {
-    id: data.id as string,
-    fullName: data.full_name as string,
-    email: data.email as string,
-    phone: data.phone as string,
-    age: Number(data.age),
-    heightCm: Number(data.height_cm),
-    weightKg: Number(data.weight_kg),
-    updatedAtIso: data.updated_at as string
-  };
+  const { database } = requireCloudUser(userId);
+  const snapshot = await getDoc(doc(database, "user_profiles", userId));
+  return snapshot.exists() ? { ...snapshot.data(), id: userId } as CloudUserProfile : null;
 }

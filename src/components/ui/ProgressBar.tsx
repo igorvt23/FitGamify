@@ -33,7 +33,7 @@ export function ProgressBar({ value, style }: ProgressBarProps) {
         styles.track,
         {
           backgroundColor: colors.surfaceMuted,
-          borderRadius: radius.pill,
+          borderRadius: radius.sm,
           borderColor: colors.border
         },
         style

@@ -1,6 +1,10 @@
 export const translations = {
   "pt-BR": {
+    ui: { dismiss: "Fechar aviso" },
     tab: {
+      home: "Inicio",
+      dashboardShort: "Stats",
+      achievementsShort: "Trofeus",
       workout: "Treino",
       plans: "Planos",
       dashboard: "Dashboard",
@@ -216,19 +220,19 @@ export const translations = {
       },
       streak3: {
         title: "Streak de 3 dias",
-        detail: "Voce treinou por 3 dias seguidos."
+        detail: "Voce somou 3 dias de ofensiva seguindo sua rotina."
       },
       streak7: {
         title: "Streak de 7 dias",
-        detail: "Uma semana completa sem quebrar ritmo."
+        detail: "Voce somou 7 dias de ofensiva seguindo sua rotina."
       },
       streak14: {
         title: "Streak de 14 dias",
-        detail: "Duas semanas de treino sem quebrar a sequencia."
+        detail: "Voce somou 14 dias de ofensiva seguindo sua rotina."
       },
       streak30: {
         title: "Streak de 30 dias",
-        detail: "Um mes inteiro de disciplina."
+        detail: "Voce somou 30 dias de ofensiva seguindo sua rotina."
       },
       workout10: {
         title: "10 treinos",
@@ -244,6 +248,9 @@ export const translations = {
       }
     },
     settings: {
+      restoreNoBackup: "Sua conta ainda nao possui backup. Nada foi alterado.",
+      restoreConfirmTitle: "Restaurar backup?",
+      restoreConfirmMessage: "Os dados e ajustes deste aparelho serão substituídos pelo backup da sua conta. Esta ação não pode ser desfeita.",
       title: "Ajustes",
       profileTitle: "Perfil do atleta",
       profileHint: "Atualize seus dados e objetivo para personalizar o MVP.",
@@ -278,14 +285,16 @@ export const translations = {
       createAccount: "Criar conta",
       current: "Atual",
       cloudSync: "Sincronizacao em nuvem",
-      backupNow: "Backup agora",
       restoreNow: "Restaurar backup",
-      cloudHint: "Use Supabase para guardar dados e recuperar em outro celular.",
+      cloudHint: "Treinos, perfil, avatar e ajustes são enviados automaticamente. Sem conexão, ficam neste aparelho e serão enviados quando a internet voltar.",
+      syncStatusLocal: "Dados neste aparelho; entre na conta para sincronizar.",
+      syncStatusPending: "Salvo neste aparelho. Envio automático aguardando conexão.",
+      syncStatusSyncing: "Enviando alterações para sua conta...",
+      syncStatusSynced: "Sincronizado com sua conta.",
       authSuccess: "Login realizado.",
       authError: "Falha na autenticacao.",
       signupSuccess: "Conta criada. Verifique seu email para confirmar.",
-      backupSuccess: "Backup concluido com sucesso.",
-      backupError: "Falha ao sincronizar com nuvem.",
+      backupError: "Falha ao acessar a nuvem.",
       restoreSuccess: "Backup restaurado com sucesso.",
       reminderTitle: "Lembretes de treino",
       trainingAlerts: "Alertas de treino",
@@ -319,8 +328,8 @@ export const translations = {
       signin: "Entrar",
       createAccount: "Criar Conta",
       google: "Entrar com Google",
-      googleHint: "Conecte o Google no Supabase para ativar este botao.",
-      footer: "Offline-first com backup na nuvem quando voce quiser."
+      googleHint: "Conecte o Google no Firebase para ativar este botao.",
+      footer: "Offline-first com sincronização automática na nuvem."
     },
     signup: {
       title: "Crie sua conta",
@@ -353,14 +362,26 @@ export const translations = {
       emailPlaceholder: "atleta@fitgamify.com",
       send: "Enviar link de recuperacao",
       backToLogin: "Voltar para o login",
-      success: "Link enviado! Verifique seu e-mail.",
+      success: "Se houver uma conta com este e-mail, voce recebera um link. Confira tambem o spam.",
       invalidEmail: "Informe um e-mail valido."
     },
     auth: {
+      resetPassword: "Redefinir minha senha",
+      emailVerified: "E-mail confirmado",
+      emailUnverified: "Confirme seu e-mail para proteger sua conta.",
+      sendVerification: "Enviar confirmacao",
+      checkVerification: "Ja confirmei meu e-mail",
+      verificationSent: "Confirmacao enviada. Confira sua caixa de entrada e o spam.",
+      verificationFailed: "Conta criada. Entre no app e reenvie a confirmacao em Ajustes.",
+
       loggedInAs: "Logado como",
       loginLocal: "Entrar local",
       emailNotConfirmed: "Confirme seu email antes de entrar.",
-      invalidCredentials: "Email ou senha incorretos."
+      invalidCredentials: "Email ou senha incorretos.",
+      connectionError: "Nao foi possivel conectar. Verifique sua conexao e tente novamente.",
+      tooManyRequests: "Muitas tentativas. Aguarde um pouco e tente novamente.",
+      weakPassword: "Use uma senha com pelo menos 6 caracteres.",
+      notConfigured: "Login indisponivel. Confira a configuracao do Firebase."
     },
     notification: {
       reminder: {
@@ -378,7 +399,11 @@ export const translations = {
     }
   },
   en: {
+    ui: { dismiss: "Dismiss message" },
     tab: {
+      home: "Home",
+      dashboardShort: "Stats",
+      achievementsShort: "Awards",
       workout: "Workout",
       plans: "Plans",
       dashboard: "Dashboard",
@@ -592,19 +617,19 @@ export const translations = {
       },
       streak3: {
         title: "3-day streak",
-        detail: "You trained 3 days in a row."
+        detail: "You earned 3 streak days following your routine."
       },
       streak7: {
         title: "7-day streak",
-        detail: "A full week with consistency."
+        detail: "You earned 7 streak days following your routine."
       },
       streak14: {
         title: "14-day streak",
-        detail: "Two full weeks without breaking your routine."
+        detail: "You earned 14 streak days following your routine."
       },
       streak30: {
         title: "30-day streak",
-        detail: "A full month of discipline."
+        detail: "You earned 30 streak days following your routine."
       },
       workout10: {
         title: "10 workouts",
@@ -620,6 +645,9 @@ export const translations = {
       }
     },
     settings: {
+      restoreNoBackup: "Your account has no backup yet. Nothing was changed.",
+      restoreConfirmTitle: "Restore backup?",
+      restoreConfirmMessage: "Data and settings on this device will be replaced with your account backup. This cannot be undone.",
       title: "Settings",
       profileTitle: "Athlete profile",
       profileHint: "Update your details and goal to personalize the MVP.",
@@ -654,14 +682,16 @@ export const translations = {
       createAccount: "Create account",
       current: "Current",
       cloudSync: "Cloud sync",
-      backupNow: "Backup now",
       restoreNow: "Restore backup",
-      cloudHint: "Use Supabase to keep and recover your data on another device.",
+      cloudHint: "Workouts, profile, avatar and settings sync automatically. Offline changes stay on this device and upload when the connection returns.",
+      syncStatusLocal: "Data is on this device; sign in to sync it.",
+      syncStatusPending: "Saved on this device. Waiting for a connection to upload.",
+      syncStatusSyncing: "Uploading changes to your account...",
+      syncStatusSynced: "Synced with your account.",
       authSuccess: "Signed in successfully.",
       authError: "Authentication failed.",
       signupSuccess: "Account created. Check your email for confirmation.",
-      backupSuccess: "Backup completed successfully.",
-      backupError: "Cloud sync failed.",
+      backupError: "Could not access the cloud.",
       restoreSuccess: "Backup restored successfully.",
       reminderTitle: "Workout reminders",
       trainingAlerts: "Training alerts",
@@ -695,8 +725,8 @@ export const translations = {
       signin: "Sign in",
       createAccount: "Create account",
       google: "Continue with Google",
-      googleHint: "Connect Google in Supabase to enable this button.",
-      footer: "Offline-first with cloud backup whenever you want."
+      googleHint: "Connect Google in Firebase to enable this button.",
+      footer: "Offline-first with automatic cloud sync."
     },
     signup: {
       title: "Create your account",
@@ -729,14 +759,26 @@ export const translations = {
       emailPlaceholder: "athlete@fitgamify.com",
       send: "Send recovery link",
       backToLogin: "Back to login",
-      success: "Link sent! Check your email.",
+      success: "If an account exists for this email, you will receive a link. Check your spam folder too.",
       invalidEmail: "Enter a valid email."
     },
     auth: {
+      resetPassword: "Reset my password",
+      emailVerified: "Email verified",
+      emailUnverified: "Verify your email to protect your account.",
+      sendVerification: "Send verification",
+      checkVerification: "I verified my email",
+      verificationSent: "Verification sent. Check your inbox and spam folder.",
+      verificationFailed: "Account created. Sign in and resend verification from Settings.",
+
       loggedInAs: "Logged in as",
       loginLocal: "Login locally",
       emailNotConfirmed: "Confirm your email before signing in.",
-      invalidCredentials: "Incorrect email or password."
+      invalidCredentials: "Incorrect email or password.",
+      connectionError: "Unable to connect. Check your connection and try again.",
+      tooManyRequests: "Too many attempts. Please wait and try again.",
+      weakPassword: "Use a password with at least 6 characters.",
+      notConfigured: "Login unavailable. Check the Firebase configuration."
     },
     notification: {
       reminder: {
@@ -755,7 +797,11 @@ export const translations = {
   }
   ,
   es: {
+    ui: { dismiss: "Cerrar aviso" },
     tab: {
+      home: "Inicio",
+      dashboardShort: "Datos",
+      achievementsShort: "Trofeos",
       workout: "Entrenamiento",
       plans: "Planes",
       dashboard: "Panel",
@@ -971,19 +1017,19 @@ export const translations = {
       },
       streak3: {
         title: "Racha de 3 dias",
-        detail: "Entrenaste 3 dias seguidos."
+        detail: "Sumaste 3 dias de racha siguiendo tu rutina."
       },
       streak7: {
         title: "Racha de 7 dias",
-        detail: "Una semana completa con consistencia."
+        detail: "Sumaste 7 dias de racha siguiendo tu rutina."
       },
       streak14: {
         title: "Racha de 14 dias",
-        detail: "Dos semanas entrenando sin romper la secuencia."
+        detail: "Sumaste 14 dias de racha siguiendo tu rutina."
       },
       streak30: {
         title: "Racha de 30 dias",
-        detail: "Un mes completo de disciplina."
+        detail: "Sumaste 30 dias de racha siguiendo tu rutina."
       },
       workout10: {
         title: "10 entrenamientos",
@@ -999,6 +1045,9 @@ export const translations = {
       }
     },
     settings: {
+      restoreNoBackup: "Tu cuenta aun no tiene copia. No se cambio ningun dato.",
+      restoreConfirmTitle: "Restaurar copia?",
+      restoreConfirmMessage: "Los datos y ajustes de este dispositivo se reemplazarán por tu copia. No se puede deshacer.",
       title: "Ajustes",
       profileTitle: "Perfil del atleta",
       profileHint: "Actualiza tus datos y objetivo para personalizar el MVP.",
@@ -1033,14 +1082,16 @@ export const translations = {
       createAccount: "Crear cuenta",
       current: "Actual",
       cloudSync: "Sincronizacion en la nube",
-      backupNow: "Hacer backup",
       restoreNow: "Restaurar backup",
-      cloudHint: "Usa Supabase para guardar y recuperar en otro celular.",
+      cloudHint: "Entrenamientos, perfil, avatar y ajustes se envían automáticamente. Sin conexión, se guardan aquí y se envían al volver internet.",
+      syncStatusLocal: "Datos en este dispositivo; inicia sesión para sincronizarlos.",
+      syncStatusPending: "Guardado aquí. Esperando conexión para enviar.",
+      syncStatusSyncing: "Enviando cambios a tu cuenta...",
+      syncStatusSynced: "Sincronizado con tu cuenta.",
       authSuccess: "Inicio de sesion correcto.",
       authError: "Fallo de autenticacion.",
       signupSuccess: "Cuenta creada. Revisa tu email para confirmar.",
-      backupSuccess: "Backup completado con exito.",
-      backupError: "Fallo al sincronizar.",
+      backupError: "No se pudo acceder a la nube.",
       restoreSuccess: "Backup restaurado con exito.",
       reminderTitle: "Recordatorios de entrenamiento",
       trainingAlerts: "Alertas de entrenamiento",
@@ -1074,8 +1125,8 @@ export const translations = {
       signin: "Entrar",
       createAccount: "Crear cuenta",
       google: "Continuar con Google",
-      googleHint: "Conecta Google en Supabase para activar este boton.",
-      footer: "Offline-first con backup en la nube cuando quieras."
+      googleHint: "Conecta Google en Firebase para activar este boton.",
+      footer: "Offline-first con sincronización automática en la nube."
     },
     signup: {
       title: "Crea tu cuenta",
@@ -1108,14 +1159,26 @@ export const translations = {
       emailPlaceholder: "atleta@fitgamify.com",
       send: "Enviar link de recuperacion",
       backToLogin: "Volver al login",
-      success: "Link enviado! Revisa tu e-mail.",
+      success: "Si existe una cuenta con este correo, recibiras un enlace. Revisa tambien el spam.",
       invalidEmail: "Ingresa un e-mail valido."
     },
     auth: {
+      resetPassword: "Restablecer contrasena",
+      emailVerified: "Correo confirmado",
+      emailUnverified: "Confirma tu correo para proteger tu cuenta.",
+      sendVerification: "Enviar confirmacion",
+      checkVerification: "Ya confirme mi correo",
+      verificationSent: "Confirmacion enviada. Revisa tu correo y la carpeta de spam.",
+      verificationFailed: "Cuenta creada. Inicia sesion y reenvia la confirmacion en Ajustes.",
+
       loggedInAs: "Conectado como",
       loginLocal: "Entrar localmente",
       emailNotConfirmed: "Confirma tu email antes de entrar.",
-      invalidCredentials: "Email o contrasena incorrectos."
+      invalidCredentials: "Email o contrasena incorrectos.",
+      connectionError: "No se pudo conectar. Revisa tu conexion e intenta de nuevo.",
+      tooManyRequests: "Demasiados intentos. Espera e intenta de nuevo.",
+      weakPassword: "Usa una contrasena de al menos 6 caracteres.",
+      notConfigured: "Inicio de sesion no disponible. Revisa la configuracion de Firebase."
     },
     notification: {
       reminder: {

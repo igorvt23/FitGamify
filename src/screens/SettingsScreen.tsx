@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Modal, Pressable, StyleSheet, Switch, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
@@ -8,10 +8,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
 import { RootStackParamList } from "../navigation/RootNavigator";
+import { ScreenLayout, ResponsiveGrid, ResponsivePanel } from "../components/ResponsiveLayout";
+import { StatusBanner } from "../components/ui/StatusBanner";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { getAccountVerificationStatus, refreshAccountVerification, sendAccountVerificationEmail, sendPasswordResetEmail } from "../services/auth";
+import { getAuthErrorMessage } from "../core/authErrors";
 import { useTheme } from "../theme/useTheme";
 import { Card } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { Input } from "../components/ui/Input";
+import { WaterReminderCard } from "../state/HydrationContext";
+import { WeeklyTrainingCard } from "../components/WeeklyTrainingCard";
 import { AppLanguage, AppTheme, FitnessGoal, Weekday } from "../types";
 
 type SettingsNav = StackNavigationProp<RootStackParamList, "MainTabs">;
@@ -42,7 +49,7 @@ export function SettingsScreen() {
     authUser,
     signIn,
     signOut,
-    backupNow,
+    syncStatus,
     restoreBackupNow,
     workoutReminderSettings,
     updateWorkoutReminderSettings,
@@ -55,6 +62,49 @@ export function SettingsScreen() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [message, setMessage] = useState("");
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  const [restoring, setRestoring] = useState(false);
+  const [emailVerified, setEmailVerified] = useState(getAccountVerificationStatus);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [verificationCooldown, setVerificationCooldown] = useState(false);
+
+  useEffect(() => {
+    if (!verificationCooldown) { return; }
+    const timer = setTimeout(() => setVerificationCooldown(false), 60000);
+    return () => clearTimeout(timer);
+  }, [verificationCooldown]);
+
+  const sendVerification = async () => {
+    if (emailBusy || verificationCooldown) { return; }
+    setEmailBusy(true);
+    try {
+      await sendAccountVerificationEmail();
+      setVerificationCooldown(true);
+      setMessage(t("auth.verificationSent"));
+    } catch (error) {
+      setMessage(getAuthErrorMessage(error, t));
+    } finally { setEmailBusy(false); }
+  };
+
+  const sendRecovery = async () => {
+    if (!authUser || emailBusy) { return; }
+    setEmailBusy(true);
+    try {
+      await sendPasswordResetEmail(authUser.email);
+      setMessage(t("forgotPassword.success"));
+    } catch (error) { setMessage(getAuthErrorMessage(error, t)); }
+    finally { setEmailBusy(false); }
+  };
+
+  const checkVerification = async () => {
+    setEmailBusy(true);
+    try {
+      const verified = await refreshAccountVerification();
+      setEmailVerified(verified);
+      setMessage(t(verified ? "auth.emailVerified" : "auth.emailUnverified"));
+    } catch (error) { setMessage(getAuthErrorMessage(error, t)); }
+    finally { setEmailBusy(false); }
+  };
   const [displayName, setDisplayName] = useState("");
   const [age, setAge] = useState("");
   const [heightCm, setHeightCm] = useState("");
@@ -185,21 +235,17 @@ export function SettingsScreen() {
     }
   };
 
-  const handleBackup = async () => {
-    try {
-      await backupNow();
-      setMessage(t("settings.backupSuccess"));
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : t("settings.backupError"));
-    }
-  };
-
   const handleRestore = async () => {
+    if (restoring) { return; }
+    setRestoring(true);
     try {
-      await restoreBackupNow();
-      setMessage(t("settings.restoreSuccess"));
+      const restored = await restoreBackupNow();
+      setMessage(t(restored ? "settings.restoreSuccess" : "settings.restoreNoBackup"));
     } catch (error) {
       setMessage(error instanceof Error ? error.message : t("settings.backupError"));
+    } finally {
+      setRestoring(false);
+      setConfirmRestore(false);
     }
   };
 
@@ -295,10 +341,17 @@ export function SettingsScreen() {
     color: colors.text,
     fontFamily: typography.body
   } as const;
+  const syncStatusLabel = {
+    local: t("settings.syncStatusLocal"),
+    pending: t("settings.syncStatusPending"),
+    syncing: t("settings.syncStatusSyncing"),
+    synced: t("settings.syncStatusSynced")
+  }[syncStatus];
+  const syncStatusColor = syncStatus === "synced" ? colors.success : syncStatus === "syncing" ? colors.primary : colors.warning;
 
   return (
     <>
-      <ScrollView
+      <ScreenLayout
         style={{ backgroundColor: colors.background }}
         contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 8, 18) }]}
       >
@@ -322,6 +375,8 @@ export function SettingsScreen() {
 
             {authUser ? (
               <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("settings.logout")}
                 onPress={() => void handleSignOut()}
                 style={[styles.logoutButton, { borderColor: colors.border, backgroundColor: colors.inputBg }]}
               >
@@ -329,6 +384,21 @@ export function SettingsScreen() {
               </Pressable>
             ) : null}
           </View>
+
+          {authUser && (
+            <View style={{ gap: 10, marginTop: 14 }}>
+              <Text style={{ color: emailVerified ? colors.success : colors.warning, fontFamily: typography.title }}>
+                {t(emailVerified ? "auth.emailVerified" : "auth.emailUnverified")}
+              </Text>
+              <Button label={t("auth.resetPassword")} disabled={emailBusy} onPress={() => void sendRecovery()} variant="ghost" />
+              {!emailVerified && (
+                <View style={{ gap: 10 }}>
+                  <Button label={t("auth.sendVerification")} disabled={emailBusy || verificationCooldown} onPress={() => void sendVerification()} variant="secondary" />
+                  <Button label={t("auth.checkVerification")} disabled={emailBusy} onPress={() => void checkVerification()} variant="ghost" />
+                </View>
+              )}
+            </View>
+          )}
 
           {!authUser ? (
             <View style={[styles.loginBlock, { borderTopColor: colors.border }]}>
@@ -367,6 +437,11 @@ export function SettingsScreen() {
           ) : null}
         </Card>
 
+        <ResponsiveGrid>
+        <ResponsivePanel>
+        <Button label="Meu perfil, amigos e desafios" variant="outline" onPress={() => navigation.navigate("Community")} />
+        <WeeklyTrainingCard />
+        <WaterReminderCard />
         <Card style={styles.sectionCard}>
           <SectionHeader
             icon="account-circle-outline"
@@ -435,6 +510,8 @@ export function SettingsScreen() {
           />
         </Card>
 
+        </ResponsivePanel>
+        <ResponsivePanel>
         <Card style={styles.sectionCard}>
           <SectionHeader
             icon="tune-variant"
@@ -537,29 +614,44 @@ export function SettingsScreen() {
             typography={typography}
           />
           <Text style={[styles.cloudHint, { color: colors.textMuted, fontFamily: typography.body }]}>{t("settings.cloudHint")}</Text>
-          <View style={styles.cloudActions}>
-            <Button
-              label={t("settings.backupNow")}
-              onPress={() => void handleBackup()}
-              style={styles.flex}
-              leftIcon={<MaterialCommunityIcons name="cloud-upload-outline" size={16} color="#FFFFFF" />}
+          <View style={[styles.cloudStatus, { borderColor: colors.border, backgroundColor: colors.surfaceMuted }]}>
+            <MaterialCommunityIcons
+              name={syncStatus === "synced" ? "cloud-check-outline" : syncStatus === "syncing" ? "cloud-sync-outline" : "cloud-clock-outline"}
+              size={18}
+              color={syncStatusColor}
             />
+            <Text accessibilityLiveRegion="polite" style={{ color: syncStatusColor, fontFamily: typography.body, flex: 1 }}>
+              {syncStatusLabel}
+            </Text>
+          </View>
+          <View style={styles.cloudActions}>
             <Button
               label={t("settings.restoreNow")}
               variant="outline"
-              onPress={() => void handleRestore()}
-              style={styles.flex}
+              onPress={() => setConfirmRestore(true)}
+              style={{ alignSelf: "flex-start" }}
               leftIcon={<MaterialCommunityIcons name="download" size={16} color={colors.textMuted} />}
             />
           </View>
         </Card>
 
-        {message ? (
-          <Card variant="muted">
-            <Text style={{ color: colors.text, fontFamily: typography.body }}>{message}</Text>
-          </Card>
-        ) : null}
-      </ScrollView>
+        </ResponsivePanel>
+        </ResponsiveGrid>
+
+      </ScreenLayout>
+
+      <StatusBanner message={message} onDismiss={() => setMessage("")} />
+
+      <ConfirmDialog
+        visible={confirmRestore}
+        title={t("settings.restoreConfirmTitle")}
+        message={t("settings.restoreConfirmMessage")}
+        confirmLabel={t("settings.restoreNow")}
+        cancelLabel={t("workout.cancel")}
+        busy={restoring}
+        onConfirm={() => void handleRestore()}
+        onCancel={() => setConfirmRestore(false)}
+      />
 
       <Modal visible={Boolean(selectSheet)} transparent animationType="fade" onRequestClose={closeSelectSheet}>
         <View style={styles.sheetOverlay}>
@@ -861,7 +953,16 @@ const styles = StyleSheet.create({
     lineHeight: 19
   },
   cloudActions: {
+    flexWrap: "wrap",
     flexDirection: "row",
+    gap: 8
+  },
+  cloudStatus: {
+    borderWidth: 1,
+    borderRadius: 12,
+    padding: 10,
+    flexDirection: "row",
+    alignItems: "center",
     gap: 8
   },
   flex: {

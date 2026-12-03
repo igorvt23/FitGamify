@@ -10,11 +10,11 @@ type CardProps = {
 };
 
 export function Card({ children, style, variant = "default" }: CardProps) {
-  const { colors, radius, isDark } = useTheme();
+  const { colors, radius } = useTheme();
 
   const backgroundColor =
     variant === "muted" ? colors.surfaceMuted : variant === "accent" ? colors.surfaceAlt : colors.surfaceRaised;
-  const borderWidth = variant === "accent" ? 4 : 2;
+  const borderWidth = variant === "accent" ? 2 : 1;
 
   return (
     <View
@@ -25,13 +25,14 @@ export function Card({ children, style, variant = "default" }: CardProps) {
           borderColor: colors.border,
           borderRadius: radius.lg,
           borderWidth,
-          shadowColor: isDark ? "#000000" : "#CBD5E1",
-          shadowOpacity: isDark ? 0.45 : 1,
-          shadowRadius: 0,
+          shadowColor: "#080E20",
+          shadowOpacity: 0.22,
+          shadowRadius: 8,
           shadowOffset: { width: 0, height: 4 },
           elevation: 4
         },
-        style
+        style,
+        { borderRadius: radius.lg, borderWidth }
       ]}
     >
       {children}

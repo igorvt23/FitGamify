@@ -34,7 +34,9 @@ export function Input({ containerStyle, style, placeholderTextColor, onFocus, on
             borderRadius: radius.md,
             fontFamily: typography.body
           },
-          style
+          style,
+          { borderRadius: radius.md },
+          isFocused && { borderColor: colors.primary }
         ]}
         {...props}
       />
@@ -44,7 +46,8 @@ export function Input({ containerStyle, style, placeholderTextColor, onFocus, on
 
 const styles = StyleSheet.create({
   input: {
-    borderWidth: 2,
+    minWidth: 0,
+    borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 12,
     fontSize: 15,

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { Animated, Image, Modal, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Animated, Modal, Pressable, StyleSheet, Text, View } from "react-native";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import Slider from "@react-native-community/slider";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,13 +7,15 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
 import { Achievement, DifficultyLevel, Exercise, ExerciseSetLog, TemplateExercise, WorkoutWithExercises } from "../types";
+import { ScreenLayout, ResponsiveGrid, ResponsivePanel } from "../components/ResponsiveLayout";
 import { useTheme } from "../theme/useTheme";
 import { Card } from "../components/ui/Card";
 import { Button } from "../components/ui/Button";
 import { ProgressBar } from "../components/ui/ProgressBar";
 import { Input } from "../components/ui/Input";
 import { TEMPLATE_REFRESH_INTERVAL_MONTHS, getTemplatesNeedingRefresh } from "../core/templateRefresh";
-import appLogo from "../img/logo_fitgamify.png";
+import { ArcadeScene } from "../components/ArcadeScene";
+import { CommunitySummary } from "../components/CommunitySummary";
 
 const DIFFICULTIES: DifficultyLevel[] = ["easy", "medium", "hard"];
 const MAX_REPS = 200;
@@ -36,7 +38,7 @@ export function WorkoutScreen() {
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
   const [showWorkoutToggle, setShowWorkoutToggle] = useState(false);
   const [templateCounts, setTemplateCounts] = useState<Record<string, number>>({});
-  const [showPlansList, setShowPlansList] = useState(false);
+  const [showPlansList, setShowPlansList] = useState(true);
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null);
   const [loadingTemplateId, setLoadingTemplateId] = useState<string | null>(null);
   const [templateExercisesById, setTemplateExercisesById] = useState<Record<string, TemplateExercise[]>>({});
@@ -129,14 +131,16 @@ export function WorkoutScreen() {
   };
 
   return (
-    <ScrollView
+    <ScreenLayout
       style={{ backgroundColor: colors.background }}
       contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 8, 18) }]}
     >
       <View style={styles.brandHeader}>
-        <Image source={appLogo} style={styles.brandLogo} resizeMode="contain" />
-        <Text style={[styles.brandTitle, { color: colors.text, fontFamily: typography.heading }]}>FitGamify</Text>
+        <View style={[styles.sectionMarker, { backgroundColor: colors.primary }]} />
+        <Text style={[styles.brandTitle, { color: colors.primaryStrong, fontFamily: typography.pixel, fontSize: 14 }]}>{t("workout.title")}</Text>
       </View>
+
+      <CommunitySummary />
 
       {templatesNeedingRefresh.length > 0 ? (
         <Card style={[styles.refreshCard, { borderColor: colors.warning, backgroundColor: colors.surfaceAlt }]}>
@@ -151,15 +155,26 @@ export function WorkoutScreen() {
       ) : null}
 
       {todayWorkouts.length === 0 ? (
-        <View style={styles.emptyStateWrap}>
-          <View style={[styles.heroIconWrap, { backgroundColor: colors.surface, borderColor: colors.primaryShadow }]}>
-            <Image source={appLogo} style={styles.heroLogo} resizeMode="contain" />
-          </View>
+        <ResponsiveGrid>
+        <ResponsivePanel>
+        <Card style={[styles.emptyStateWrap, { padding: 20, backgroundColor: colors.surface }]}>
+          <ArcadeScene />
 
           <Text style={[styles.homeTitle, { color: colors.text, fontFamily: typography.heading }]}>{t("workout.emptyTitle")}</Text>
           <Text style={[styles.homeSubtitle, { color: colors.textMuted, fontFamily: typography.body }]}>{t("workout.emptySubtitle")}</Text>
 
-          <Pressable onPress={() => setShowPlansList((current) => !current)} style={styles.sectionHeadButton}>
+          <View style={{ flexDirection: "row", justifyContent: "center", gap: 12, marginTop: 8 }}>
+            {["star-four-points", "flag-checkered", "trophy-outline"].map((icon) => (
+              <View key={icon} style={{ backgroundColor: colors.primarySoft, borderColor: colors.border, borderWidth: 1, borderRadius: 10, padding: 10 }}>
+                <MaterialCommunityIcons name={icon as "star-four-points"} color={colors.primaryStrong} size={24} />
+              </View>
+            ))}
+          </View>
+        </Card>
+        </ResponsivePanel>
+        <ResponsivePanel>
+
+          <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPlansList }} onPress={() => setShowPlansList((current) => !current)} style={styles.sectionHeadButton}>
             <Animated.View style={{ transform: [{ rotate: plansIconRotate }] }}>
               <MaterialCommunityIcons name="play-outline" size={16} color={colors.primary} />
             </Animated.View>
@@ -179,12 +194,12 @@ export function WorkoutScreen() {
                 const isLoadingExercises = loadingTemplateId === item.id;
 
                 return (
-                  <Card key={item.id} style={styles.planCard}>
+                  <Card key={item.id} style={[styles.planCard, { borderLeftWidth: 4, borderLeftColor: ["#E33946", "#D8D8E0", "#9696A5"][index % 3] }]}>
                     <View style={styles.rowBetween}>
                       <Pressable onPress={() => void handleToggleTemplateDetails(item.id)} style={styles.planInfoPressable}>
                         <View style={styles.row}>
-                          <View style={[styles.badgeCircle, { backgroundColor: "#1F2A44" }]}>
-                            <Text style={[styles.badgeCircleText, { fontFamily: typography.body }]}>{String.fromCharCode(65 + index)}</Text>
+                          <View style={[styles.badgeCircle, { backgroundColor: ["#E33946", "#D8D8E0", "#9696A5"][index % 3] }]}>
+                            <Text style={[styles.badgeCircleText, { color: index % 3 === 0 ? "#FFFFFF" : "#18181B", fontFamily: typography.pixel }]}>{String.fromCharCode(65 + index)}</Text>
                           </View>
                           <View>
                             <Text style={[styles.planTitle, { color: colors.text, fontFamily: typography.title }]}>{item.muscleGroup}</Text>
@@ -238,7 +253,8 @@ export function WorkoutScreen() {
               })}
             </View>
           )}
-        </View>
+        </ResponsivePanel>
+        </ResponsiveGrid>
       ) : (
         <View style={styles.activeWrap}>
           {todayWorkouts.length > 1 ? (
@@ -313,7 +329,7 @@ export function WorkoutScreen() {
                     style={[styles.inlineTemplateItem, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}
                   >
                     <View style={styles.row}>
-                      <View style={[styles.badgeCircle, { backgroundColor: "#1F2A44" }]}>
+                      <View style={[styles.badgeCircle, { backgroundColor: "#25252E" }]}>
                         <Text style={[styles.badgeCircleText, { fontFamily: typography.body }]}>{String.fromCharCode(65 + index)}</Text>
                       </View>
                       <View>
@@ -331,7 +347,7 @@ export function WorkoutScreen() {
           </Card>
         </View>
       )}
-    </ScrollView>
+    </ScreenLayout>
   );
 }
 
@@ -482,7 +498,7 @@ function WorkoutSessionCard({
   };
 
   const workoutName = workout.muscleGroup ?? workout.templateName ?? t("plans.defaultName");
-  const badgeBg = isDark ? colors.surfaceMuted : "#1F2A44";
+  const badgeBg = isDark ? colors.surfaceMuted : "#25252E";
 
   return (
     <View style={styles.sessionWrap}>
@@ -645,7 +661,7 @@ function ExerciseExecutionCard({
 
   const activeSet = setLogs[activeSetIndex];
   const totalSets = setLogs.length;
-  const headerBg = isDark ? "#1A2740" : "#1F2A44";
+  const headerBg = isDark ? "#24242D" : "#25252E";
   const hasReps = isNumericEntry(currentReps);
   const hasWeight = isNumericEntry(currentWeight, true);
   const canConfirmSeries = Boolean(activeSet) && !saving && hasReps && hasWeight;
@@ -867,29 +883,14 @@ const styles = StyleSheet.create({
   brandHeader: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
-    gap: 8
+    justifyContent: "flex-start",
+    gap: 10,
+    paddingVertical: 12
   },
-  brandLogo: {
-    width: 36,
-    height: 36
-  },
+  sectionMarker: { width: 8, height: 20, borderRadius: 2 },
   brandTitle: {
     fontSize: 22,
     fontWeight: "900"
-  },
-  heroIconWrap: {
-    width: 84,
-    height: 84,
-    borderRadius: 24,
-    borderWidth: 2,
-    alignSelf: "center",
-    justifyContent: "center",
-    alignItems: "center"
-  },
-  heroLogo: {
-    width: 58,
-    height: 58
   },
   homeTitle: {
     fontSize: 24,
@@ -957,9 +958,9 @@ const styles = StyleSheet.create({
     gap: 8
   },
   badgeCircle: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
+    width: 40,
+    height: 48,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center"
   },
@@ -1070,8 +1071,8 @@ const styles = StyleSheet.create({
     gap: 6
   },
   seriesPill: {
-    backgroundColor: "#314A6F",
-    color: "#DDE5F5",
+    backgroundColor: "#3B3B47",
+    color: "#EDEDF1",
     paddingHorizontal: 10,
     paddingVertical: 4,
     borderRadius: 999,
@@ -1085,7 +1086,7 @@ const styles = StyleSheet.create({
     fontWeight: "900"
   },
   exerciseMeta: {
-    color: "#9FB3D4",
+    color: "#BCBCC7",
     fontSize: 12,
     letterSpacing: 0.7,
     fontWeight: "800"
@@ -1136,7 +1137,7 @@ const styles = StyleSheet.create({
     paddingVertical: 14
   },
   confirmSeriesButtonEnabled: {
-    backgroundColor: "#FF2D2D"
+    backgroundColor: "#E33946"
   },
   confirmSeriesButtonDisabled: {
     backgroundColor: "#BFC7D4"
@@ -1280,7 +1281,7 @@ const styles = StyleSheet.create({
     width: "100%",
     marginTop: 4,
     borderRadius: 14,
-    backgroundColor: "#FF2D2D",
+    backgroundColor: "#E33946",
     paddingVertical: 13,
     flexDirection: "row",
     alignItems: "center",
@@ -1317,12 +1318,12 @@ const styles = StyleSheet.create({
     borderColor: "#C2CEDD"
   },
   modalCancelText: {
-    color: "#1F2A44",
+    color: "#25252E",
     fontSize: 15,
     fontWeight: "800"
   },
   modalConfirm: {
-    backgroundColor: "#FF2D2D",
+    backgroundColor: "#E33946",
     borderColor: "#C71827"
   },
   modalConfirmText: {

@@ -1,20 +1,19 @@
 import React, { useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { ArrowLeft, UserPlus } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { useTheme } from "../theme/useTheme";
+import { getAuthErrorMessage } from "../core/authErrors";
 import { Input } from "../components/ui/Input";
 import { Button } from "../components/ui/Button";
+import { AuthLayout, getAuthPalette, authWebStyles } from "../components/AuthLayout";
 
 type SignUpNav = StackNavigationProp<RootStackParamList, "SignUp">;
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const APP_LOGO = require("../img/logo_fitgamify.png");
 
 const DEFAULT_SIGNUP_PROFILE = {
   phone: "00000000000",
@@ -27,9 +26,11 @@ export function SignUpScreen() {
   const navigation = useNavigation<SignUpNav>();
   const { t } = useI18n();
   const { signUp } = useAppContext();
-  const { typography, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
-  const palette = useMemo(() => (isDark ? darkPalette : lightPalette), [isDark]);
+  const { typography, isDark, colors } = useTheme();
+  const palette = useMemo(() => ({
+    ...(isDark ? darkPalette : lightPalette),
+    ...getAuthPalette(colors)
+  }), [colors, isDark]);
 
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
@@ -62,28 +63,21 @@ export function SignUpScreen() {
       });
       navigation.replace("Login");
     } catch (error) {
-      setMessage(mapSignUpError(error, t));
+      setMessage(getAuthErrorMessage(error, t));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.screen }}
-      contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 16, 30) }]}
-      keyboardShouldPersistTaps="handled"
+    <AuthLayout
+      title={t("signup.title")}
+      subtitle={t("signup.subtitle")}
+      backgroundColor={palette.screen}
+      titleColor={palette.title}
+      subtitleColor={palette.subtitle}
     >
-      <View style={styles.heroBlock}>
-        <View style={styles.logoWrap}>
-          <Image source={APP_LOGO} style={styles.logo} resizeMode="contain" />
-        </View>
-
-        <Text style={[styles.title, { color: palette.title, fontFamily: typography.heading }]}>{t("signup.title")}</Text>
-        <Text style={[styles.subtitle, { color: palette.subtitle, fontFamily: typography.body }]}>{t("signup.subtitle")}</Text>
-      </View>
-
-      <View style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder, shadowColor: palette.cardShadow }]}>
+      <View style={[styles.card, authWebStyles.card, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder, shadowColor: palette.cardShadow }]}>
         <Text style={[styles.label, { color: palette.label, fontFamily: typography.title }]}>{t("signup.fullName")}</Text>
         <Input
           placeholder={t("signup.fullNamePlaceholder")}
@@ -104,7 +98,7 @@ export function SignUpScreen() {
           style={[styles.input, { backgroundColor: palette.inputBg, borderColor: palette.inputBorder, color: palette.label }]}
         />
 
-        <View style={styles.passwordRow}>
+        <View style={[styles.passwordRow, authWebStyles.passwordRow]}>
           <View style={styles.passwordCol}>
             <Text style={[styles.label, { color: palette.label, fontFamily: typography.title }]}>{t("signup.password")}</Text>
             <Input
@@ -148,7 +142,7 @@ export function SignUpScreen() {
           </Text>
         ) : null}
       </View>
-    </ScrollView>
+    </AuthLayout>
   );
 }
 
@@ -189,37 +183,6 @@ const darkPalette = {
 } as const;
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 26,
-    paddingBottom: 36,
-    gap: 18
-  },
-  heroBlock: {
-    alignItems: "center",
-    gap: 10
-  },
-  logoWrap: {
-    width: 158,
-    height: 158,
-    borderRadius: 2,
-    alignItems: "center",
-    justifyContent: "center"
-  },
-  logo: {
-    width: 138,
-    height: 138
-  },
-  title: {
-    fontSize: 44,
-    fontWeight: "900",
-    textAlign: "center",
-    lineHeight: 50
-  },
-  subtitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    textAlign: "center"
-  },
   card: {
     borderWidth: 2,
     borderRadius: 26,
@@ -275,15 +238,3 @@ const styles = StyleSheet.create({
     fontWeight: "700"
   }
 });
-
-function mapSignUpError(error: unknown, t: (key: string) => string) {
-  const raw = error instanceof Error ? error.message : "";
-  const message = raw.toLowerCase();
-  if (message.includes("already registered")) {
-    return t("signup.emailInUse");
-  }
-  if (message.includes("email not confirmed")) {
-    return t("auth.emailNotConfirmed");
-  }
-  return raw || t("signup.genericError");
-}

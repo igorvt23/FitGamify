@@ -1,0 +1,18 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isOwner(userId) {
+      return request.auth != null && request.auth.uid == userId;
+    }
+
+    match /user_profiles/{userId} {
+      allow read, write: if isOwner(userId);
+    }
+    match /user_backups/{userId} {
+      allow read, write: if isOwner(userId);
+      match /chunks/{chunkId} {
+        allow read, write: if isOwner(userId);
+      }
+    }
+  }
+}

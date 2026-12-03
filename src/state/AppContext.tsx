@@ -1,9 +1,10 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { AppState, useColorScheme } from "react-native";
+import { AppState, Platform, useColorScheme } from "react-native";
 
 import { resolveNewAchievements } from "../core/gamification";
 import { calculateUpdatedStreak, reconcileStreakAfterMissedDay } from "../core/streak";
 import { normalizeFitnessGoal } from "../core/fitnessGoal";
+import { effectiveWeeklyPlan, weeklyOffensive } from "../core/weeklyTraining";
 import {
   addExerciseToTemplateWithWeight,
   checkInTodayWorkout,
@@ -21,6 +22,17 @@ import {
   getProfile,
   getRecentErrors,
   getWorkoutReminderSettings,
+  getCloudSyncPendingToken,
+  isCloudSyncInitialized,
+  markCloudSyncInitialized,
+  clearCloudSyncPending,
+  markCloudSyncPending,
+  getThemePreference,
+  getLanguagePreference,
+  saveThemePreference,
+  saveLanguagePreference,
+  getWeeklyTrainingPlans,
+  saveWeeklyTrainingPlan as persistWeeklyTrainingPlan,
   getScheduleMode,
   getSuggestedTemplatesForDate,
   getTemplateExercises,
@@ -51,8 +63,7 @@ import {
   sendPasswordResetEmail,
   signInWithEmail,
   signOutCloud,
-  signUpWithEmail,
-  upsertUserProfile
+  signUpWithEmail
 } from "../services/auth";
 import { pullBackup, pushBackup } from "../services/cloudBackup";
 import {
@@ -72,8 +83,11 @@ import {
   WorkoutTemplate,
   WorkoutWithExercises
 } from "../types";
+import { WeeklyTrainingChoice, WeeklyTrainingPlan } from "../types";
 
 type AppContextData = {
+  weeklyTrainingPlans: WeeklyTrainingPlan[];
+  saveWeeklyTrainingPlan: (choice: WeeklyTrainingChoice) => Promise<void>;
   loading: boolean;
   theme: AppTheme;
   language: AppLanguage;
@@ -132,8 +146,10 @@ type AppContextData = {
   signIn: (email: string, password: string) => Promise<void>;
   recoverPassword: (email: string) => Promise<void>;
   signOut: () => Promise<void>;
-  backupNow: () => Promise<void>;
-  restoreBackupNow: () => Promise<void>;
+  syncStatus: CloudSyncStatus;
+  cloudDataRevision: number;
+  requestCloudSync: () => void;
+  restoreBackupNow: () => Promise<boolean>;
   updateWorkoutReminderSettings: (settings: WorkoutReminderSettings) => Promise<void>;
   updateProfile: (params: {
     displayName?: string;
@@ -144,6 +160,8 @@ type AppContextData = {
     goal?: FitnessGoal | null;
   }) => Promise<void>;
 };
+
+export type CloudSyncStatus = "local" | "pending" | "syncing" | "synced";
 
 const AppContext = createContext<AppContextData | undefined>(undefined);
 const DEFAULT_WORKOUT_REMINDER_SETTINGS: WorkoutReminderSettings = {
@@ -156,6 +174,10 @@ const DEFAULT_WORKOUT_REMINDER_SETTINGS: WorkoutReminderSettings = {
 function todayIso() {
   const date = new Date();
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
+function newCloudSyncToken() {
+  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 function calculateIntensityFromSetLogs(setLogs: ExerciseSetLog[]) {
@@ -198,11 +220,12 @@ function areWorkoutReminderSettingsEqual(a: WorkoutReminderSettings, b: WorkoutR
 export function AppProvider({ children }: { children: React.ReactNode }) {
   const deviceTheme = useColorScheme();
   const [loading, setLoading] = useState(true);
-  const [theme, setTheme] = useState<AppTheme>(deviceTheme === "dark" ? "dark" : "light");
-  const [language, setLanguage] = useState<AppLanguage>("pt-BR");
+  const [theme, setThemeValue] = useState<AppTheme>(deviceTheme === "dark" ? "dark" : "light");
+  const [language, setLanguageValue] = useState<AppLanguage>("pt-BR");
   const [currentWorkout, setCurrentWorkout] = useState<WorkoutWithExercises | null>(null);
   const [todayWorkouts, setTodayWorkouts] = useState<WorkoutWithExercises[]>([]);
   const [sessions, setSessions] = useState<WorkoutWithExercises[]>([]);
+  const [weeklyTrainingPlans, setWeeklyTrainingPlans] = useState<WeeklyTrainingPlan[]>([]);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [achievements, setAchievements] = useState<Achievement[]>([]);
   const [errors, setErrors] = useState<{ id: string; category: string; message: string; createdAtIso: string }[]>([]);
@@ -216,33 +239,94 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     DEFAULT_WORKOUT_REMINDER_SETTINGS
   );
   const [suggestedTemplatesToday, setSuggestedTemplatesToday] = useState<WorkoutTemplate[]>([]);
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>("local");
+  const [cloudDataRevision, setCloudDataRevision] = useState(0);
   const syncTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const restoringBackupRef = useRef(false);
   const trackedDayRef = useRef(todayIso());
+  const authUserRef = useRef<AuthUser | null>(null);
+  const syncAttemptInFlightRef = useRef(false);
+  const syncFailureLoggedRef = useRef(false);
+  const syncMarkerWritesRef = useRef<Promise<void>>(Promise.resolve());
+  const retryDelayRef = useRef(5000);
+  const queueSyncAttemptRef = useRef<(delayMs?: number) => void>(() => undefined);
+  authUserRef.current = authUser;
 
-  const scheduleSync = useCallback(
-    (delayMs = 2000) => {
-      if (!authUser) {
-        return;
+  const runCloudSyncAttempt = useCallback(async (userId: string): Promise<"clean" | "pending" | "failed" | "busy"> => {
+    if (syncAttemptInFlightRef.current) return "busy";
+    if (restoringBackupRef.current) return "pending";
+    syncAttemptInFlightRef.current = true;
+    try {
+      const token = await getCloudSyncPendingToken(userId);
+      if (!token) {
+        if (authUserRef.current?.id === userId) setSyncStatus("synced");
+        return "clean";
       }
-      if (syncTimer.current) {
-        clearTimeout(syncTimer.current);
+      if (authUserRef.current?.id === userId) setSyncStatus("syncing");
+      const payload = await exportBackupPayload(userId);
+      if (restoringBackupRef.current) return "pending";
+      await pushBackup(userId, payload);
+      await markCloudSyncInitialized(userId);
+      const cleared = await clearCloudSyncPending(userId, token);
+      if (cleared) syncFailureLoggedRef.current = false;
+      if (authUserRef.current?.id === userId) setSyncStatus(cleared ? "synced" : "pending");
+      return cleared ? "clean" : "pending";
+    } catch (error) {
+      if (!syncFailureLoggedRef.current) {
+        const message = error instanceof Error ? error.message : "Falha na sincronização automática.";
+        await logError("auto-sync", message).catch(() => undefined);
+        syncFailureLoggedRef.current = true;
       }
-      syncTimer.current = setTimeout(() => {
-        syncTimer.current = null;
-        void (async () => {
-          try {
-            const payload = await exportBackupPayload();
-            await pushBackup(authUser.id, payload);
-          } catch (error) {
-            // Sem internet ou Supabase indisponível: o app segue offline e tenta de novo na próxima alteração.
-            const message = error instanceof Error ? error.message : "Falha no backup automatico";
-            await logError("auto-sync", message).catch(() => undefined);
-          }
-        })();
-      }, delayMs);
-    },
-    [authUser]
-  );
+      if (authUserRef.current?.id === userId) setSyncStatus("pending");
+      return "failed";
+    } finally {
+      syncAttemptInFlightRef.current = false;
+    }
+  }, []);
+
+  const queueCloudSyncAttempt = useCallback((delayMs = 0) => {
+    if (syncTimer.current) clearTimeout(syncTimer.current);
+    syncTimer.current = setTimeout(() => {
+      syncTimer.current = null;
+      const userId = authUserRef.current?.id;
+      if (!userId) return;
+      void runCloudSyncAttempt(userId).then((result) => {
+        if (result === "clean") {
+          retryDelayRef.current = 5000;
+        } else if (result === "pending") {
+          queueSyncAttemptRef.current(1000);
+        } else if (result === "busy") {
+          queueSyncAttemptRef.current(500);
+        } else {
+          const delay = retryDelayRef.current;
+          retryDelayRef.current = Math.min(delay * 2, 300_000);
+          queueSyncAttemptRef.current(delay);
+        }
+      });
+    }, delayMs);
+  }, [runCloudSyncAttempt]);
+  queueSyncAttemptRef.current = queueCloudSyncAttempt;
+
+  const scheduleSync = useCallback((delayMs = 2000) => {
+    const userId = authUserRef.current?.id;
+    if (!userId || restoringBackupRef.current) return;
+    const token = newCloudSyncToken();
+    setSyncStatus("pending");
+    syncMarkerWritesRef.current = syncMarkerWritesRef.current
+      .catch(() => undefined)
+      .then(() => markCloudSyncPending(userId, token));
+    void syncMarkerWritesRef.current.then(() => {
+      if (authUserRef.current?.id === userId && !restoringBackupRef.current) {
+        setSyncStatus("pending");
+        queueSyncAttemptRef.current(delayMs);
+      }
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : "Não foi possível registrar a pendência de sincronização.";
+      void logError("sync-pending", message).catch(() => undefined);
+      if (authUserRef.current?.id === userId) setSyncStatus("pending");
+      queueSyncAttemptRef.current(retryDelayRef.current);
+    });
+  }, []);
 
   const applyExerciseUpdate = useCallback(
     (params: { exerciseId: string; weightKg: number; setLogs: ExerciseSetLog[]; anxietyLevel: number | null; isCompleted: boolean }) => {
@@ -306,8 +390,30 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getCurrentAuthUser(),
       getSuggestedTemplatesForDate(todayIso())
     ]);
+    const ownerId = sessionUser?.id ?? "local";
+    const [weeklyPlans, storedTheme, storedLanguage, localTheme, localLanguage] = await Promise.all([
+      getWeeklyTrainingPlans(ownerId),
+      getThemePreference(ownerId),
+      getLanguagePreference(ownerId),
+      sessionUser ? getThemePreference("local") : Promise.resolve(null),
+      sessionUser ? getLanguagePreference("local") : Promise.resolve(null)
+    ]);
+    let resolvedTheme = storedTheme;
+    let resolvedLanguage = storedLanguage;
+    if (sessionUser && !storedTheme && localTheme) {
+      resolvedTheme = localTheme;
+      await saveThemePreference(sessionUser.id, localTheme);
+      await markCloudSyncPending(sessionUser.id, newCloudSyncToken());
+    }
+    if (sessionUser && !storedLanguage && localLanguage) {
+      resolvedLanguage = localLanguage;
+      await saveLanguagePreference(sessionUser.id, localLanguage);
+      await markCloudSyncPending(sessionUser.id, newCloudSyncToken());
+    }
 
-    const resolvedStreak = reconcileStreakAfterMissedDay(userProfile.currentStreak, userProfile.lastCheckInAtIso, new Date());
+    const resolvedStreak = effectiveWeeklyPlan(weeklyPlans)
+      ? weeklyOffensive(weeklyPlans, allSessions).days
+      : reconcileStreakAfterMissedDay(userProfile.currentStreak, userProfile.lastCheckInAtIso, new Date());
     const resolvedProfile =
       resolvedStreak === userProfile.currentStreak ? userProfile : { ...userProfile, currentStreak: resolvedStreak };
 
@@ -318,6 +424,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setCurrentWorkout(today);
     setTodayWorkouts(todaySessions);
     setSessions(allSessions);
+    setWeeklyTrainingPlans(weeklyPlans);
     setProfile(resolvedProfile);
     setAchievements(unlockedAchievements);
     setErrors(recentErrors);
@@ -331,6 +438,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setExerciseLibrary(library);
     setAuthUser(sessionUser);
     setSuggestedTemplatesToday(todaySuggestions);
+    if (resolvedTheme) setThemeValue(resolvedTheme);
+    if (resolvedLanguage) setLanguageValue(resolvedLanguage);
   }, []);
 
   const bootstrap = useCallback(async () => {
@@ -362,43 +471,125 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const appStateSubscription = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
         void refreshIfDayChanged();
+        queueSyncAttemptRef.current(0);
       }
     });
+    const handleOnline = () => queueSyncAttemptRef.current(0);
+    if (Platform.OS === "web" && typeof window !== "undefined") {
+      window.addEventListener("online", handleOnline);
+    }
     const dayCheckInterval = setInterval(() => {
       void refreshIfDayChanged();
     }, 60_000);
 
     return () => {
       appStateSubscription.remove();
+      if (Platform.OS === "web" && typeof window !== "undefined") {
+        window.removeEventListener("online", handleOnline);
+      }
       clearInterval(dayCheckInterval);
     };
   }, [refreshIfDayChanged]);
 
-  const backupNow = useCallback(async () => {
-    if (!authUser) {
-      throw new Error("Voce precisa estar logado para fazer backup.");
+  const activeUserId = authUser?.id;
+  useEffect(() => {
+    retryDelayRef.current = 5000;
+    syncFailureLoggedRef.current = false;
+    if (!activeUserId) {
+      setSyncStatus("local");
+      return;
     }
-    const payload = await exportBackupPayload();
-    await pushBackup(authUser.id, payload);
-  }, [authUser]);
+    let active = true;
+    void (async () => {
+      const token = await getCloudSyncPendingToken(activeUserId);
+      if (!active) return;
+      if (token) {
+        setSyncStatus("pending");
+        queueSyncAttemptRef.current(0);
+        return;
+      }
+      if (!(await isCloudSyncInitialized(activeUserId))) {
+        await markCloudSyncPending(activeUserId, newCloudSyncToken());
+        await markCloudSyncInitialized(activeUserId);
+        if (active) {
+          setSyncStatus("pending");
+          queueSyncAttemptRef.current(0);
+        }
+        return;
+      }
+      if (active) setSyncStatus("synced");
+    })().catch((error) => {
+      const message = error instanceof Error ? error.message : "Falha ao consultar sincronização pendente.";
+      void logError("sync-status", message).catch(() => undefined);
+      if (active) setSyncStatus("pending");
+    });
+    return () => { active = false; };
+  }, [activeUserId]);
+
+  const updateTheme = useCallback((nextTheme: AppTheme) => {
+    setThemeValue(nextTheme);
+    const ownerId = authUserRef.current?.id ?? "local";
+    void saveThemePreference(ownerId, nextTheme).then(() => {
+      if (authUserRef.current?.id === ownerId) scheduleSync();
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : "Falha ao salvar o tema.";
+      void logError("save-theme", message).catch(() => undefined);
+    });
+  }, [scheduleSync]);
+
+  const updateLanguage = useCallback((nextLanguage: AppLanguage) => {
+    setLanguageValue(nextLanguage);
+    const ownerId = authUserRef.current?.id ?? "local";
+    void saveLanguagePreference(ownerId, nextLanguage).then(() => {
+      if (authUserRef.current?.id === ownerId) scheduleSync();
+    }).catch((error) => {
+      const message = error instanceof Error ? error.message : "Falha ao salvar o idioma.";
+      void logError("save-language", message).catch(() => undefined);
+    });
+  }, [scheduleSync]);
+
+  const requestCloudSync = useCallback(() => scheduleSync(), [scheduleSync]);
 
   const restoreBackupNow = useCallback(async () => {
     if (!authUser) {
       throw new Error("Voce precisa estar logado para restaurar backup.");
     }
-    const backup = await pullBackup(authUser.id);
-    if (!backup) {
-      return;
+    if (syncTimer.current) {
+      clearTimeout(syncTimer.current);
+      syncTimer.current = null;
     }
-    await importBackupPayload(backup);
-    await refreshAll();
+    restoringBackupRef.current = true;
+    let restored = false;
+    try {
+      const backup = await pullBackup(authUser.id);
+      if (!backup) {
+        await markCloudSyncPending(authUser.id, newCloudSyncToken());
+        await markCloudSyncInitialized(authUser.id);
+        setSyncStatus("pending");
+        return false;
+      }
+      await importBackupPayload(backup, authUser.id);
+      await markCloudSyncInitialized(authUser.id);
+      const pendingToken = await getCloudSyncPendingToken(authUser.id);
+      if (pendingToken) await clearCloudSyncPending(authUser.id, pendingToken);
+      await refreshAll();
+      setCloudDataRevision((current) => current + 1);
+      setSyncStatus("synced");
+      retryDelayRef.current = 5000;
+      restored = true;
+      return true;
+    } finally {
+      restoringBackupRef.current = false;
+      if (!restored && authUserRef.current?.id === authUser.id) queueSyncAttemptRef.current(0);
+    }
   }, [authUser, refreshAll]);
 
   const updateWorkoutReminderSettings = useCallback(async (settings: WorkoutReminderSettings) => {
     await saveWorkoutReminderSettings(settings);
     const refreshed = await getWorkoutReminderSettings();
     setWorkoutReminderSettingsState(refreshed);
-  }, []);
+    scheduleSync();
+  }, [scheduleSync]);
 
   const syncAfterChange = useCallback(async () => {
     scheduleSync();
@@ -465,13 +656,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           await setWorkoutIntensity(targetWorkout.id, intensity);
         }
         await checkInTodayWorkout(targetWorkout.id);
-        const delta = calculateUpdatedStreak(profile.lastCheckInAtIso, new Date());
-        const nextStreak = delta === -1 ? 1 : profile.currentStreak + delta;
-        await updateProfileStreak(profile.id, nextStreak, nowIso);
-
         const updatedSessions = sessions.map((session) =>
           session.id === targetWorkout.id ? { ...session, checkedInAtIso: nowIso } : session
         );
+        const delta = calculateUpdatedStreak(profile.lastCheckInAtIso, new Date());
+        const nextStreak = effectiveWeeklyPlan(weeklyTrainingPlans)
+          ? weeklyOffensive(weeklyTrainingPlans, updatedSessions).days
+          : delta === -1 ? 1 : profile.currentStreak + delta;
+        await updateProfileStreak(profile.id, nextStreak, nowIso);
         setSessions(updatedSessions);
         setTodayWorkouts((prev) =>
           prev.map((session) => (session.id === targetWorkout.id ? { ...session, checkedInAtIso: nowIso } : session))
@@ -506,7 +698,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         return [];
       }
     },
-    [achievements, currentWorkout, profile, scheduleSync, sessions, todayWorkouts]
+    [achievements, currentWorkout, profile, scheduleSync, sessions, todayWorkouts, weeklyTrainingPlans]
   );
 
   const setWorkoutScheduleMode = useCallback(
@@ -666,33 +858,34 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const signIn = useCallback(
     async (email: string, password: string) => {
       const user = await signInWithEmail(email.trim(), password);
-      setAuthUser(user);
-      const cloudProfile = await getUserProfile(user.id);
-      if (cloudProfile) {
-        await upsertUserProfile(user.id, {
-          fullName: cloudProfile.fullName,
-          email: cloudProfile.email,
-          phone: cloudProfile.phone,
-          age: cloudProfile.age,
-          heightCm: cloudProfile.heightCm,
-          weightKg: cloudProfile.weightKg
-        });
-        const local = await getProfile();
-        await updateProfileDetails(local.id, {
-          displayName: cloudProfile.fullName || email.split("@")[0] || "Atleta",
-          fullName: cloudProfile.fullName ?? null,
-          age: cloudProfile.age ?? null,
-          heightCm: cloudProfile.heightCm ?? null,
-          weightKg: cloudProfile.weightKg ?? null
-        });
-      } else {
-        await updateProfileDisplayName((await getProfile()).id, email.split("@")[0] || "Atleta");
+      const localChangesPending = Boolean(await getCloudSyncPendingToken(user.id));
+      let shouldUploadLocal = localChangesPending;
+      if (!localChangesPending) {
+        const cloudProfile = await getUserProfile(user.id);
+        if (cloudProfile) {
+          const local = await getProfile();
+          await updateProfileDetails(local.id, {
+            displayName: cloudProfile.fullName || email.split("@")[0] || "Atleta",
+            fullName: cloudProfile.fullName ?? null,
+            age: cloudProfile.age ?? null,
+            heightCm: cloudProfile.heightCm ?? null,
+            weightKg: cloudProfile.weightKg ?? null
+          });
+        } else {
+          await updateProfileDisplayName((await getProfile()).id, email.split("@")[0] || "Atleta");
+        }
+        const backup = await pullBackup(user.id);
+        if (backup) {
+          await importBackupPayload(backup, user.id);
+          setCloudDataRevision((current) => current + 1);
+        } else {
+          await markCloudSyncPending(user.id, newCloudSyncToken());
+          shouldUploadLocal = true;
+        }
       }
-      const backup = await pullBackup(user.id);
-      if (backup) {
-        await importBackupPayload(backup);
-      }
+      await markCloudSyncInitialized(user.id);
       await refreshAll();
+      if (shouldUploadLocal) setSyncStatus("pending");
     },
     [refreshAll]
   );
@@ -744,8 +937,17 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshAll, syncAfterChange]
   );
 
+  const saveWeeklyTrainingPlan = useCallback(async (choice: WeeklyTrainingChoice) => {
+    if (!authUser) throw new Error("Entre na sua conta para definir a meta semanal.");
+    await persistWeeklyTrainingPlan(choice, new Date(), authUser.id);
+    await refreshAll();
+    scheduleSync();
+  }, [authUser, refreshAll, scheduleSync]);
+
   const value = useMemo<AppContextData>(
     () => ({
+      weeklyTrainingPlans,
+      saveWeeklyTrainingPlan,
       loading,
       theme,
       language,
@@ -763,13 +965,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       scheduleMode,
       workoutReminderSettings,
       suggestedTemplatesToday,
+      syncStatus,
+      cloudDataRevision,
+      requestCloudSync,
       bootstrap,
       ensureTodayWorkout,
       createWorkoutFromTemplate,
       saveExercise,
       doCheckIn,
-      setTheme,
-      setLanguage,
+      setTheme: updateTheme,
+      setLanguage: updateLanguage,
       setWorkoutScheduleMode,
       createExerciseLibrary,
       saveTemplate,
@@ -786,12 +991,13 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
       recoverPassword,
       signOut,
-      backupNow,
       restoreBackupNow,
       updateWorkoutReminderSettings,
       updateProfile
     }),
     [
+      weeklyTrainingPlans,
+      saveWeeklyTrainingPlan,
       loading,
       theme,
       language,
@@ -809,11 +1015,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       scheduleMode,
       workoutReminderSettings,
       suggestedTemplatesToday,
+      syncStatus,
+      cloudDataRevision,
+      requestCloudSync,
       bootstrap,
       ensureTodayWorkout,
       createWorkoutFromTemplate,
       saveExercise,
       doCheckIn,
+      updateTheme,
+      updateLanguage,
       setWorkoutScheduleMode,
       createExerciseLibrary,
       saveTemplate,
@@ -830,7 +1041,6 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       signIn,
       recoverPassword,
       signOut,
-      backupNow,
       restoreBackupNow,
       updateWorkoutReminderSettings,
       updateProfile

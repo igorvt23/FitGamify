@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
+import { ScreenLayout, ResponsiveGrid, ResponsivePanel } from "../components/ResponsiveLayout";
 import { useTheme } from "../theme/useTheme";
 import { Card } from "../components/ui/Card";
 import { Badge } from "../components/ui/Badge";
@@ -29,13 +30,13 @@ export function AchievementsScreen() {
   const unlockedMap = useMemo(() => new Map(achievements.map((item) => [item.code, item])), [achievements]);
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background, paddingTop: Math.max(insets.top + 8, 18) }]}>
+    <ScreenLayout style={{ backgroundColor: colors.background }} contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 8, 18) }]}>
       <Text style={[styles.title, { color: colors.text, fontFamily: typography.heading }]}>{t("achievement.title")}</Text>
       {achievements.length === 0 ? (
         <Text style={{ color: colors.textMuted }}>{t("achievement.empty")}</Text>
       ) : null}
 
-      <View style={styles.list}>
+      <ResponsiveGrid>
         {ACHIEVEMENTS.map((entry) => {
           const unlocked = unlockedMap.get(entry.code);
           const iconColor =
@@ -46,8 +47,8 @@ export function AchievementsScreen() {
                 : colors.primary;
 
           return (
+            <ResponsivePanel key={entry.code}>
             <Card
-              key={entry.code}
               style={[
                 styles.card,
                 {
@@ -66,22 +67,22 @@ export function AchievementsScreen() {
                   </Text>
                   <Text style={{ color: colors.textMuted }}>{t(`achievement.${entry.i18nKey}.detail`)}</Text>
                 </View>
-                {unlocked ? <Badge label={t("achievement.unlocked")} variant="success" /> : <Badge label={t("achievement.locked")} />}
               </View>
+              {unlocked ? <Badge label={t("achievement.unlocked")} variant="success" style={{ alignSelf: "flex-end" }} /> : <Badge label={t("achievement.locked")} style={{ alignSelf: "flex-end" }} />}
               {unlocked ? (
                 <Text style={[styles.date, { color: colors.textMuted }]}>{new Date(unlocked.unlockedAtIso).toLocaleDateString()}</Text>
               ) : null}
             </Card>
+            </ResponsivePanel>
           );
         })}
-      </View>
-    </View>
+      </ResponsiveGrid>
+    </ScreenLayout>
   );
 }
 
 const styles = StyleSheet.create({
   container: {
-    flex: 1,
     padding: 16,
     paddingBottom: 110,
     gap: 12

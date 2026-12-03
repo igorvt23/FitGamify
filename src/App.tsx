@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo } from "react";
 import { ActivityIndicator, View } from "react-native";
+import { PressStart2P_400Regular } from "@expo-google-fonts/press-start-2p";
 import { DarkTheme, DefaultTheme, NavigationContainer } from "@react-navigation/native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { useFonts, Nunito_400Regular, Nunito_600SemiBold, Nunito_700Bold, Nunito_800ExtraBold } from "@expo-google-fonts/nunito";
@@ -9,6 +10,10 @@ import { AppProvider, useAppContext } from "./state/AppContext";
 import { initDatabase } from "./db/database";
 import { setupNotifications } from "./services/notifications";
 import { useTheme } from "./theme/useTheme";
+import { GameFrame } from "./components/GameFrame";
+import { HydrationProvider } from "./state/HydrationContext";
+import { CommunitySync } from "./components/CommunitySync";
+import { MascotProvider } from "./state/MascotContext";
 
 function AppShell() {
   const { loading, bootstrap } = useAppContext();
@@ -57,9 +62,12 @@ function AppShell() {
   }
 
   return (
-    <NavigationContainer theme={navigationTheme}>
-      <RootNavigator />
-    </NavigationContainer>
+    <GameFrame>
+        <CommunitySync />
+        <NavigationContainer theme={navigationTheme}>
+          <RootNavigator />
+        </NavigationContainer>
+    </GameFrame>
   );
 }
 
@@ -68,7 +76,8 @@ export default function App() {
     Nunito_400Regular,
     Nunito_600SemiBold,
     Nunito_700Bold,
-    Nunito_800ExtraBold
+    Nunito_800ExtraBold,
+    PressStart2P_400Regular
   });
 
   if (!fontsLoaded) {
@@ -82,7 +91,7 @@ export default function App() {
   return (
     <SafeAreaProvider>
       <AppProvider>
-        <AppShell />
+        <HydrationProvider><MascotProvider><AppShell /></MascotProvider></HydrationProvider>
       </AppProvider>
     </SafeAreaProvider>
   );

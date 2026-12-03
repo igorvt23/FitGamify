@@ -41,7 +41,7 @@ As regras do app (check-in, sequência, conquistas, níveis do mascote, backup e
 
 1. Criar arquivo de ambiente:
    - `cp .env.example .env` (ou crie manualmente no Windows)
-   - Preencha `EXPO_PUBLIC_SUPABASE_URL` e `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+   - Preencha as quatro variáveis `EXPO_PUBLIC_FIREBASE_*` conforme [docs/FIREBASE.md](./docs/FIREBASE.md).
 2. Instalar dependências:
    - `npm install`
 3. Subir o app:
@@ -59,6 +59,66 @@ As regras do app (check-in, sequência, conquistas, níveis do mascote, backup e
 - `npm run test` roda testes unitários
 - `npm run lint` roda lint
 
+## Build para Web
+
+- `npx expo export -p web` gera a versão estática em `dist/`.
+- O Metro já está configurado para empacotar o WASM usado pelo SQLite no navegador.
+- A abertura e as consultas SQLite do app são assíncronas, sem exigir
+  `SharedArrayBuffer`. A inicialização web também ignora a permissão de notificações
+  locais nativas para não bloquear a abertura da tela.
+- Operações SQLite síncronas exigem isolamento entre origens. O arquivo
+  `public/_headers` declara `Cross-Origin-Embedder-Policy: credentialless` e
+  `Cross-Origin-Opener-Policy: same-origin` para hospedagens compatíveis.
+
+## Testar na sua máquina (Windows)
+
+No PowerShell, abra a pasta do projeto e execute:
+
+```powershell
+npm ci
+npm test -- --runInBand
+npm run lint
+npm run typecheck
+npm run build:web
+npm run web
+```
+
+O último comando inicia o app no navegador. Para testar no celular, use `npm start`,
+abra o Expo Go e escaneie o QR Code com o celular na mesma rede Wi-Fi.
+Use um Expo Go compatível com o SDK 54; versões que não aceitam esse SDK exigem um build de desenvolvimento.
+
+Confira manualmente: criar um modelo com exercícios, iniciar treino, salvar peso/repetições,
+fazer check-in e reabrir o app para conferir a persistência. Valide também login, backup e
+restauração com uma conta de teste; restauração substitui os dados locais.
+Testes unitários e exportação não validam a interface nem a conexão real com Firebase.
+
+## Mapa local do código (Graphify)
+
+Mesma ferramenta usada no TVC: `graphifyy==0.9.94`, instalada em `.graphify-runtime`.
+O mapa usa extração estrutural local (AST), sem enviar código para APIs.
+Documentos e imagens não são analisados semanticamente nesse modo.
+
+Para instalar em outro checkout com Python disponível:
+
+```powershell
+python -m venv .graphify-runtime
+.\.graphify-runtime\Scripts\python.exe -m pip install "graphifyy[sql]==0.9.94"
+```
+
+Para atualizar o mapa e gerar relatório/HTML:
+
+```powershell
+.\.graphify-runtime\Scripts\python.exe -m graphify extract . --code-only --no-cluster --max-workers 2
+.\.graphify-runtime\Scripts\python.exe -m graphify cluster-only . --no-label --no-viz
+.\.graphify-runtime\Scripts\python.exe -m graphify export html
+.\.graphify-runtime\Scripts\python.exe -m graphify query "pullBackup"
+```
+
+Abra `graphify-out/graph.html` no navegador e consulte `graphify-out/GRAPH_REPORT.md`.
+A instalação e os resultados são locais e ignorados pelo Git; `.graphifyignore`
+exclui dependências, builds, ambientes e o código Swift legado do mapa do app atual.
+O grafo ajuda a investigar dependências; não substitui testes nem a documentação de negócio.
+
 ## Funcionalidades MVP
 
 - Check-in diário
@@ -75,26 +135,27 @@ As regras do app (check-in, sequência, conquistas, níveis do mascote, backup e
 - Tema claro/escuro
 - PT-BR, EN e ES
 - Offline-first com SQLite local
-- Login por email/senha (Supabase)
-- Backup/restauração em nuvem por usuario (Supabase)
+- Login por email/senha (Firebase)
+- Backup/restauração em nuvem por usuario (Firebase)
 
 ## Persistência que não se perde
 
 Para não perder dados ao trocar/apagar app:
 
-1. Crie um projeto no Supabase.
-2. Rode o SQL de [supabase.sql](./supabase.sql) no SQL Editor.
-3. Preencha no `.env`:
-   - `EXPO_PUBLIC_SUPABASE_URL`
-   - `EXPO_PUBLIC_SUPABASE_ANON_KEY`
-4. No app, faça login em Ajustes e use `Backup agora`.
+1. Use o projeto Firebase no plano Spark (sem faturamento).
+2. Ative Authentication > E-mail/senha e crie o Cloud Firestore Standard.
+3. Publique as regras de [firestore.rules](./firestore.rules).
+4. Preencha as variáveis de `.env.example` com a configuração pública do app Web.
+5. Reinicie o Expo e entre na sua conta. Os dados salvam primeiro no SQLite e sincronizam automaticamente; em Ajustes, aguarde o status de sincronização.
 
-Sem Supabase, o app continua offline local (SQLite), mas apagar o app apaga os dados locais.
+Configuração, limites, recuperação de senha e validação: [docs/FIREBASE.md](./docs/FIREBASE.md).
+Sem configurar o Firebase, o SQLite permanece local, mas o login não fica disponível.
+Apagar os dados do navegador ou desinstalar o app apaga os dados locais.
 
 ## Rodar sempre e acessar no Android
 
 Este app e offline-first: para abrir e usar no Android instalado, ele não depende de servidor local 24h.
-O que precisa ficar online o tempo inteiro, se você usar login/backup, e o Supabase (que ja fica hospedado em nuvem).
+O que precisa ficar online o tempo inteiro, se você usar login/backup, e o Firebase (que ja fica hospedado em nuvem).
 
 ### Desenvolvimento no celular (Expo Go)
 
@@ -119,3 +180,21 @@ Use `--tunnel` quando o celular não consegue acessar sua rede local.
 Se quiser publicar na Play Store depois, gere AAB:
 
 - `eas build --platform android --profile production`
+
+## Interface, segurança e publicação
+
+- [Interface arcade responsiva](./docs/INTERFACE.md)
+- [Revisão de segurança e dependências](./docs/SEGURANCA.md)
+- [Publicação web manual no Firebase Hosting](./docs/PUBLICACAO_WEB.md)
+
+A interface local não está publicada automaticamente. Instalação reproduzível: `npm ci`. O adaptador local `tools/image-size-compat` mantém o Metro compatível com o parser corrigido de imagens.
+
+## XP e comunidade
+
+Home → Perfil e desafios: personalização do macaco (oito combinações, três estágios), missão diária e XP. Lembretes de água disponíveis no perfil e em Ajustes.
+
+A área de amigos/salas tem cliente implementado, mas depende de regras novas do Firestore revisadas e aplicadas manualmente. Não está ativada entre contas nesta entrega. [Regras e ativação social](./docs/GAMIFICACAO_SOCIAL.md). [Assets e prompts dos avatares](./docs/AVATARES.md).
+
+## Minha meta semanal
+
+Home/Ajustes → definir quantidade ou dias da academia → revisar e confirmar. Uma definição por semana, nova edição na segunda. Ofensiva soma dias de treino respeitando a meta semanal; extras continuam rendendo XP. [Regras e testes](./docs/META_SEMANAL.md).

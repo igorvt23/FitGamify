@@ -29,7 +29,8 @@ export function Button({
   size = "md",
   leftIcon,
   rightIcon,
-  pill
+  pill,
+  pixel = false
 }: ButtonProps) {
   const { colors, radius, typography } = useTheme();
 
@@ -39,6 +40,9 @@ export function Button({
 
   return (
     <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: Boolean(disabled) }}
       onPress={onPress}
       disabled={disabled}
       style={({ pressed }) => [
@@ -51,18 +55,15 @@ export function Button({
           borderWidth: isGhost ? 0 : 2,
           borderBottomWidth: isGhost ? 0 : 4
         },
-        pressed && !disabled
-          ? isGhost
-            ? { opacity: 0.85, transform: [{ scale: 0.97 }] }
-            : { borderBottomWidth: 0, transform: [{ translateY: 4 }] }
-          : null,
         disabled ? styles.disabled : null,
-        style
+        style,
+        !isGhost && { borderRadius: radius.md, borderWidth: 1, borderBottomWidth: pressed ? 1 : 4 },
+        pressed && !disabled ? { transform: [{ translateY: 3 }], opacity: 0.9 } : null
       ]}
     >
       <View style={styles.row}>
         {leftIcon ? <View style={styles.icon}>{leftIcon}</View> : null}
-        <Text style={[styles.label, { color: palette.textColor, fontFamily: typography.title }]}>{label}</Text>
+        <Text style={[styles.label, { color: palette.textColor, fontFamily: pixel ? typography.pixel : typography.title }, pixel && { fontSize: 10, lineHeight: 17 }]}>{label}</Text>
         {rightIcon ? <View style={styles.icon}>{rightIcon}</View> : null}
       </View>
     </Pressable>
@@ -126,6 +127,7 @@ const sizeStyles = StyleSheet.create({
 
 const styles = StyleSheet.create({
   base: {
+    minHeight: 48,
     alignItems: "center",
     justifyContent: "center"
   },
@@ -134,9 +136,12 @@ const styles = StyleSheet.create({
   },
   label: {
     fontWeight: "700",
-    fontSize: 14
+    fontSize: 14,
+    textAlign: "center",
+    flexShrink: 1
   },
   row: {
+    maxWidth: "100%",
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

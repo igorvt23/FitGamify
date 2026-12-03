@@ -2,6 +2,8 @@ import * as SQLite from "expo-sqlite";
 
 import {
   Achievement,
+  AppLanguage,
+  AppTheme,
   CloudBackupPayload,
   DifficultyLevel,
   Exercise,
@@ -17,9 +19,15 @@ import {
   WorkoutTemplate,
   WorkoutWithExercises
 } from "../types";
+import { WeeklyTrainingChoice, WeeklyTrainingPlan } from "../types";
+import { validateWeeklyChoice, validateWeeklyPlans, weekStartDate } from "../core/weeklyTraining";
+import { AVATARS, Avatar } from "../core/community";
+import { DEFAULT_WATER_REMINDER, validateWaterReminder } from "../core/hydration";
+import type { WaterReminderSettings } from "../core/hydration";
+import { validateBackupPayload } from "../core/validateBackup";
 import { normalizeFitnessGoal } from "../core/fitnessGoal";
 
-const db = SQLite.openDatabaseSync("fitgamify.db");
+let db: SQLite.SQLiteDatabase;
 let workoutTemplatesHasLegacyWeekdayColumn: boolean | null = null;
 type LegacySetRepColumns = {
   hasSetColumn: boolean;
@@ -29,6 +37,14 @@ type LegacySetRepColumns = {
 let exercisesLegacyColumns: LegacySetRepColumns | null = null;
 let templateExercisesLegacyColumns: LegacySetRepColumns | null = null;
 const WORKOUT_REMINDER_SETTINGS_KEY = "workout_reminder_settings";
+const WEEKLY_PLAN_PREFIX = "weekly_training:";
+const ACCOUNT_SETTING_PREFIX = "account:";
+const CLOUD_SYNC_PENDING_PREFIX = "cloud_sync_pending:";
+const CLOUD_SYNC_READY_PREFIX = "cloud_sync_ready:";
+const WATER_REMINDER_SETTING = "water_reminder";
+const AVATAR_SETTING = "avatar";
+const THEME_SETTING = "theme";
+const LANGUAGE_SETTING = "language";
 const DEFAULT_WORKOUT_REMINDER_SETTINGS: WorkoutReminderSettings = {
   enabled: false,
   hour: 20,
@@ -37,6 +53,8 @@ const DEFAULT_WORKOUT_REMINDER_SETTINGS: WorkoutReminderSettings = {
 };
 
 export async function initDatabase() {
+  // A abertura síncrona exige SharedArrayBuffer no web e pode impedir até a montagem do app.
+  db ??= await SQLite.openDatabaseAsync("fitgamify.db");
   await db.execAsync(`
     PRAGMA journal_mode = WAL;
     CREATE TABLE IF NOT EXISTS workout_sessions (
@@ -174,6 +192,156 @@ export async function setWorkoutReminderSettings(settings: WorkoutReminderSettin
     WORKOUT_REMINDER_SETTINGS_KEY,
     JSON.stringify(normalized)
   );
+}
+
+function accountSettingKey(ownerId: string, setting: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId)) throw new Error("Conta inválida para sincronização.");
+  return `${ACCOUNT_SETTING_PREFIX}${ownerId}:${setting}`;
+}
+
+async function getAccountSetting(ownerId: string, setting: string) {
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = ? LIMIT 1",
+    accountSettingKey(ownerId, setting)
+  );
+  return row?.value ?? null;
+}
+
+async function saveAccountSetting(ownerId: string, setting: string, value: string) {
+  await db.runAsync(
+    "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    accountSettingKey(ownerId, setting),
+    value
+  );
+}
+
+export async function getWaterReminderPreference(ownerId: string): Promise<WaterReminderSettings | null> {
+  const raw = await getAccountSetting(ownerId, WATER_REMINDER_SETTING);
+  if (!raw) return null;
+  try {
+    const settings = JSON.parse(raw) as WaterReminderSettings;
+    validateWaterReminder(settings);
+    return settings;
+  } catch {
+    return null;
+  }
+}
+
+export async function saveWaterReminderPreference(ownerId: string, settings: WaterReminderSettings) {
+  validateWaterReminder(settings);
+  await saveAccountSetting(ownerId, WATER_REMINDER_SETTING, JSON.stringify(settings));
+}
+
+export async function getAvatarPreference(ownerId: string): Promise<Avatar | null> {
+  const value = await getAccountSetting(ownerId, AVATAR_SETTING);
+  return AVATARS.includes(value as Avatar) ? value as Avatar : null;
+}
+
+export async function saveAvatarPreference(ownerId: string, avatar: Avatar | null) {
+  if (avatar !== null && !AVATARS.includes(avatar)) throw new Error("Avatar inválido.");
+  const key = accountSettingKey(ownerId, AVATAR_SETTING);
+  if (avatar === null) {
+    await db.runAsync("DELETE FROM app_settings WHERE key = ?", key);
+    return;
+  }
+  await saveAccountSetting(ownerId, AVATAR_SETTING, avatar);
+}
+
+export async function getThemePreference(ownerId: string): Promise<AppTheme | null> {
+  const value = await getAccountSetting(ownerId, THEME_SETTING);
+  return value === "light" || value === "dark" || value === "system" ? value : null;
+}
+
+export async function saveThemePreference(ownerId: string, theme: AppTheme) {
+  await saveAccountSetting(ownerId, THEME_SETTING, theme);
+}
+
+export async function getLanguagePreference(ownerId: string): Promise<AppLanguage | null> {
+  const value = await getAccountSetting(ownerId, LANGUAGE_SETTING);
+  return value === "pt-BR" || value === "en" || value === "es" ? value : null;
+}
+
+export async function saveLanguagePreference(ownerId: string, language: AppLanguage) {
+  await saveAccountSetting(ownerId, LANGUAGE_SETTING, language);
+}
+
+export async function markCloudSyncPending(ownerId: string, token: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(token)) {
+    throw new Error("Identificador de sincronização inválido.");
+  }
+  await db.runAsync(
+    "INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    `${CLOUD_SYNC_PENDING_PREFIX}${ownerId}`,
+    token
+  );
+}
+
+export async function getCloudSyncPendingToken(ownerId: string): Promise<string | null> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId)) throw new Error("Conta inválida para sincronização.");
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = ? LIMIT 1",
+    `${CLOUD_SYNC_PENDING_PREFIX}${ownerId}`
+  );
+  return row?.value ?? null;
+}
+
+export async function isCloudSyncInitialized(ownerId: string): Promise<boolean> {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId)) throw new Error("Conta inválida para sincronização.");
+  const row = await db.getFirstAsync<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key = ? LIMIT 1",
+    `${CLOUD_SYNC_READY_PREFIX}${ownerId}`
+  );
+  return row?.value === "1";
+}
+
+export async function markCloudSyncInitialized(ownerId: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId)) throw new Error("Conta inválida para sincronização.");
+  await db.runAsync(
+    "INSERT INTO app_settings (key, value) VALUES (?, '1') ON CONFLICT(key) DO UPDATE SET value = '1'",
+    `${CLOUD_SYNC_READY_PREFIX}${ownerId}`
+  );
+}
+
+export async function clearCloudSyncPending(ownerId: string, token: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId) || !/^[a-zA-Z0-9_-]{1,128}$/.test(token)) {
+    throw new Error("Identificador de sincronização inválido.");
+  }
+  const result = await db.runAsync(
+    "DELETE FROM app_settings WHERE key = ? AND value = ?",
+    `${CLOUD_SYNC_PENDING_PREFIX}${ownerId}`,
+    token
+  );
+  return result.changes > 0;
+}
+
+function weeklyPlanPrefix(ownerId: string) {
+  if (!/^[a-zA-Z0-9_-]{1,128}$/.test(ownerId)) throw new Error("Conta inválida para a meta semanal.");
+  return `${WEEKLY_PLAN_PREFIX}${ownerId}:`;
+}
+
+export async function getWeeklyTrainingPlans(ownerId = "local"): Promise<WeeklyTrainingPlan[]> {
+  const prefix = weeklyPlanPrefix(ownerId);
+  const rows = await db.getAllAsync<{ value: string }>(
+    "SELECT value FROM app_settings WHERE key >= ? AND key < ? ORDER BY key ASC", prefix, `${prefix.slice(0, -1)};`
+  );
+  const plans = rows.map((row) => JSON.parse(row.value));
+  validateWeeklyPlans(plans);
+  return plans;
+}
+
+export async function saveWeeklyTrainingPlan(choice: WeeklyTrainingChoice, now = new Date(), ownerId = "local") {
+  validateWeeklyChoice(choice);
+  const weekStart = weekStartDate(now);
+  const key = `${weeklyPlanPrefix(ownerId)}${weekStart}`;
+  const plan: WeeklyTrainingPlan = { ...choice, weekdays: [...choice.weekdays].sort((first, second) => first - second), weekStart, selectedAtIso: now.toISOString() };
+  try {
+    // A unique key enforces one save per week even when two taps race.
+    await db.runAsync("INSERT INTO app_settings (key, value) VALUES (?, ?)", key, JSON.stringify(plan));
+  } catch (error) {
+    const existing = await db.getFirstAsync("SELECT value FROM app_settings WHERE key = ? LIMIT 1", key);
+    if (existing) throw new Error("Sua meta desta semana já foi definida. A edição libera na próxima segunda-feira.");
+    throw error;
+  }
 }
 
 export async function getSuggestedTemplatesForDate(dateIso: string): Promise<WorkoutTemplate[]> {
@@ -666,15 +834,20 @@ export async function getTodayTemplate(): Promise<{ template: WorkoutTemplate | 
   return { template, exercises };
 }
 
-export async function exportBackupPayload(): Promise<CloudBackupPayload> {
-  const [workouts, achievements, profile, scheduleMode, workoutReminderSettings, templates, exerciseLibrary] = await Promise.all([
+export async function exportBackupPayload(ownerId = "local"): Promise<CloudBackupPayload> {
+  const [workouts, achievements, profile, scheduleMode, workoutReminderSettings, templates, exerciseLibrary, weeklyTrainingPlans, waterReminderSettings, avatar, theme, language] = await Promise.all([
     getAllSessions(),
     getAchievements(),
     getProfileOrNull(),
     getScheduleMode(),
     getWorkoutReminderSettings(),
     getTemplates(),
-    getExerciseLibrary()
+    getExerciseLibrary(),
+    getWeeklyTrainingPlans(ownerId),
+    getWaterReminderPreference(ownerId),
+    getAvatarPreference(ownerId),
+    getThemePreference(ownerId),
+    getLanguagePreference(ownerId)
   ]);
 
   const templateExercises: TemplateExercise[] = [];
@@ -689,126 +862,153 @@ export async function exportBackupPayload(): Promise<CloudBackupPayload> {
     profile,
     scheduleMode,
     workoutReminderSettings,
+    weeklyTrainingPlans,
+    waterReminderSettings: waterReminderSettings ?? { ...DEFAULT_WATER_REMINDER },
+    ...(avatar ? { avatar } : {}),
+    ...(theme ? { theme } : {}),
+    ...(language ? { language } : {}),
     templates,
     templateExercises,
     exerciseLibrary
   };
 }
 
-export async function importBackupPayload(payload: CloudBackupPayload) {
-  await db.execAsync(`
-    DELETE FROM exercises;
-    DELETE FROM workout_sessions;
-    DELETE FROM achievements;
-    DELETE FROM template_exercises;
-    DELETE FROM workout_templates;
-    DELETE FROM exercise_library;
-  `);
+export async function importBackupPayload(payload: CloudBackupPayload, ownerId = "local") {
+  validateBackupPayload(payload);
+  const planPrefix = weeklyPlanPrefix(ownerId);
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(`
+      DELETE FROM exercises;
+      DELETE FROM workout_sessions;
+      DELETE FROM achievements;
+      DELETE FROM template_exercises;
+      DELETE FROM workout_templates;
+      DELETE FROM exercise_library;
+    `);
 
-  if (payload.profile) {
-    const normalizedProfileGoal = payload.profile.goal == null ? null : normalizeFitnessGoal(payload.profile.goal);
-    await db.execAsync("DELETE FROM user_profile;");
-    await db.runAsync(
-      "INSERT INTO user_profile (id, display_name, full_name, age, height_cm, weight_kg, goal, current_streak, last_checkin_at_iso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      payload.profile.id,
-      payload.profile.displayName,
-      payload.profile.fullName ?? null,
-      payload.profile.age ?? null,
-      payload.profile.heightCm ?? null,
-      payload.profile.weightKg ?? null,
-      normalizedProfileGoal,
-      payload.profile.currentStreak,
-      payload.profile.lastCheckInAtIso
-    );
-  }
+    if (payload.profile) {
+      const normalizedProfileGoal = payload.profile.goal == null ? null : normalizeFitnessGoal(payload.profile.goal);
+      await db.execAsync("DELETE FROM user_profile;");
+      await db.runAsync(
+        "INSERT INTO user_profile (id, display_name, full_name, age, height_cm, weight_kg, goal, current_streak, last_checkin_at_iso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        payload.profile.id,
+        payload.profile.displayName,
+        payload.profile.fullName ?? null,
+        payload.profile.age ?? null,
+        payload.profile.heightCm ?? null,
+        payload.profile.weightKg ?? null,
+        normalizedProfileGoal,
+        payload.profile.currentStreak,
+        payload.profile.lastCheckInAtIso
+      );
+    }
 
-  for (const item of payload.workouts) {
-    await db.runAsync(
-      "INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-      item.id,
-      item.dateIso,
-      item.sessionIndex ?? 0,
-      item.checkedInAtIso,
-      item.templateId ?? null,
-      item.templateName ?? null,
-      item.muscleGroup ?? null,
-      item.notes ?? ""
-    );
-    for (const exercise of item.exercises) {
-      const normalizedRepScheme = normalizeRepScheme(exercise.repScheme ?? legacyRepSchemeFromExercise(exercise as unknown as LegacyExercise));
-      const normalizedSetLogs = normalizeSetLogs(exercise.setLogs ?? buildInitialSetLogs(exercise.repScheme));
-      await insertExerciseRow({
-        id: exercise.id,
-        sessionId: item.id,
-        name: exercise.name,
-        repScheme: normalizedRepScheme,
-        plannedWeightKg: exercise.plannedWeightKg ?? exercise.weightKg,
-        weightKg: exercise.weightKg,
-        intensity: exercise.intensity,
-        anxietyLevel: exercise.anxietyLevel ?? null,
-        isCompleted: exercise.isCompleted,
-        imageKey: exercise.imageKey,
-        setLogs: normalizedSetLogs
+    for (const item of payload.workouts) {
+      await db.runAsync(
+        "INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        item.id,
+        item.dateIso,
+        item.sessionIndex ?? 0,
+        item.checkedInAtIso,
+        item.templateId ?? null,
+        item.templateName ?? null,
+        item.muscleGroup ?? null,
+        item.notes ?? ""
+      );
+      for (const exercise of item.exercises) {
+        const normalizedRepScheme = normalizeRepScheme(exercise.repScheme ?? legacyRepSchemeFromExercise(exercise as unknown as LegacyExercise));
+        const normalizedSetLogs = normalizeSetLogs(exercise.setLogs ?? buildInitialSetLogs(exercise.repScheme));
+        await insertExerciseRow({
+          id: exercise.id,
+          sessionId: item.id,
+          name: exercise.name,
+          repScheme: normalizedRepScheme,
+          plannedWeightKg: exercise.plannedWeightKg ?? exercise.weightKg,
+          weightKg: exercise.weightKg,
+          intensity: exercise.intensity,
+          anxietyLevel: exercise.anxietyLevel ?? null,
+          isCompleted: exercise.isCompleted,
+          imageKey: exercise.imageKey,
+          setLogs: normalizedSetLogs
+        });
+      }
+    }
+
+    for (const item of payload.achievements) {
+      await insertAchievement(item);
+    }
+
+    await setScheduleMode(payload.scheduleMode ?? "sequence");
+    if (payload.workoutReminderSettings) {
+      await setWorkoutReminderSettings(payload.workoutReminderSettings);
+    }
+    if (payload.waterReminderSettings) {
+      validateWaterReminder(payload.waterReminderSettings);
+      await saveAccountSetting(ownerId, WATER_REMINDER_SETTING, JSON.stringify(payload.waterReminderSettings));
+    }
+    if (Object.prototype.hasOwnProperty.call(payload, "avatar")) {
+      await saveAvatarPreference(ownerId, payload.avatar ?? null);
+    }
+    if (payload.theme) {
+      await saveThemePreference(ownerId, payload.theme);
+    }
+    if (payload.language) {
+      await saveLanguagePreference(ownerId, payload.language);
+    }
+    for (const plan of payload.weeklyTrainingPlans ?? []) {
+      // A restore must not replace a commitment already saved on this device.
+      await db.runAsync("INSERT INTO app_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING",
+        `${planPrefix}${plan.weekStart}`, JSON.stringify(plan));
+    }
+
+    for (let index = 0; index < payload.templates.length; index += 1) {
+      const item = payload.templates[index] as WorkoutTemplate & { weekday?: number; isActive?: boolean };
+      const legacyWeekdayValue = typeof item.weekday === "number" ? normalizeWeekday(item.weekday) : null;
+      await insertWorkoutTemplateRow({
+        id: item.id,
+        name: item.name,
+        muscleGroup: item.muscleGroup,
+        orderIndex: item.orderIndex ?? legacyWeekdayValue ?? index,
+        assignedWeekdays: item.assignedWeekdays ?? (legacyWeekdayValue != null ? [legacyWeekdayValue] : []),
+        isActive: item.isActive ?? true,
+        createdAtIso: item.createdAtIso ?? new Date().toISOString(),
+        legacyWeekday: legacyWeekdayValue
       });
     }
-  }
 
-  for (const item of payload.achievements) {
-    await insertAchievement(item);
-  }
+    for (const item of payload.templateExercises) {
+      const legacyItem = item as TemplateExercise & {
+        sets?: number;
+        reps?: number;
+        defaultWeightKg?: number;
+        defaultWeightLabel?: string;
+        isActive?: boolean;
+      };
+      await insertTemplateExerciseRow({
+        id: item.id,
+        templateId: item.templateId,
+        exerciseName: item.exerciseName,
+        repScheme: item.repScheme ?? `${legacyItem.sets ?? 4}x${legacyItem.reps ?? 10}`,
+        defaultWeightKg: item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0,
+        defaultWeightLabel: item.defaultWeightLabel ?? String(item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0),
+        imageKey: item.imageKey || "dumbbell",
+        isActive: legacyItem.isActive ?? true
+      });
+    }
 
-  await setScheduleMode(payload.scheduleMode ?? "sequence");
-  if (payload.workoutReminderSettings) {
-    await setWorkoutReminderSettings(payload.workoutReminderSettings);
-  }
+    for (const item of payload.exerciseLibrary) {
+      await db.runAsync(
+        "INSERT INTO exercise_library (id, name, image_key, created_at_iso) VALUES (?, ?, ?, ?)",
+        item.id,
+        item.name,
+        item.imageKey,
+        item.createdAtIso
+      );
+    }
 
-  for (let index = 0; index < payload.templates.length; index += 1) {
-    const item = payload.templates[index] as WorkoutTemplate & { weekday?: number; isActive?: boolean };
-    const legacyWeekdayValue = typeof item.weekday === "number" ? normalizeWeekday(item.weekday) : null;
-    await insertWorkoutTemplateRow({
-      id: item.id,
-      name: item.name,
-      muscleGroup: item.muscleGroup,
-      orderIndex: item.orderIndex ?? legacyWeekdayValue ?? index,
-      assignedWeekdays: item.assignedWeekdays ?? (legacyWeekdayValue != null ? [legacyWeekdayValue] : []),
-      isActive: item.isActive ?? true,
-      createdAtIso: item.createdAtIso ?? new Date().toISOString(),
-      legacyWeekday: legacyWeekdayValue
-    });
-  }
-
-  for (const item of payload.templateExercises) {
-    const legacyItem = item as TemplateExercise & {
-      sets?: number;
-      reps?: number;
-      defaultWeightKg?: number;
-      defaultWeightLabel?: string;
-      isActive?: boolean;
-    };
-    await insertTemplateExerciseRow({
-      id: item.id,
-      templateId: item.templateId,
-      exerciseName: item.exerciseName,
-      repScheme: item.repScheme ?? `${legacyItem.sets ?? 4}x${legacyItem.reps ?? 10}`,
-      defaultWeightKg: item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0,
-      defaultWeightLabel: item.defaultWeightLabel ?? String(item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0),
-      imageKey: item.imageKey || "dumbbell",
-      isActive: legacyItem.isActive ?? true
-    });
-  }
-
-  for (const item of payload.exerciseLibrary) {
-    await db.runAsync(
-      "INSERT INTO exercise_library (id, name, image_key, created_at_iso) VALUES (?, ?, ?, ?)",
-      item.id,
-      item.name,
-      item.imageKey,
-      item.createdAtIso
-    );
-  }
-
-  await normalizeTemplateOrder();
-  await ensureDefaultTemplates();
+    await normalizeTemplateOrder();
+    await ensureDefaultTemplates();
+  });
 }
 
 export async function getWorkoutsByDate(dateIso: string): Promise<WorkoutWithExercises[]> {

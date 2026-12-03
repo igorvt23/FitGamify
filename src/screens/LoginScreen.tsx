@@ -1,28 +1,29 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
 import { ArrowRight, UserPlus } from "lucide-react-native";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { useAppContext } from "../state/AppContext";
 import { useI18n } from "../i18n";
 import { useTheme } from "../theme/useTheme";
 import { Button } from "../components/ui/Button";
+import { AuthLayout, getAuthPalette, authWebStyles } from "../components/AuthLayout";
+import { getAuthErrorMessage } from "../core/authErrors";
 import { Input } from "../components/ui/Input";
 
 export type LoginNav = StackNavigationProp<RootStackParamList, "Login">;
-// eslint-disable-next-line @typescript-eslint/no-require-imports
-const APP_LOGO = require("../img/logo_fitgamify.png");
 
 export function LoginScreen() {
   const navigation = useNavigation<LoginNav>();
   const { t } = useI18n();
   const { signIn, authUser } = useAppContext();
-  const { typography, isDark } = useTheme();
-  const insets = useSafeAreaInsets();
-  const palette = useMemo(() => (isDark ? darkPalette : lightPalette), [isDark]);
+  const { typography, isDark, colors } = useTheme();
+  const palette = useMemo(() => ({
+    ...(isDark ? darkPalette : lightPalette),
+    ...getAuthPalette(colors)
+  }), [colors, isDark]);
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -47,28 +48,21 @@ export function LoginScreen() {
       await signIn(email, password);
       navigation.replace("MainTabs");
     } catch (error) {
-      setMessage(mapAuthError(error, t));
+      setMessage(getAuthErrorMessage(error, t));
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <ScrollView
-      style={{ backgroundColor: palette.screen }}
-      contentContainerStyle={[styles.container, { paddingTop: Math.max(insets.top + 16, 30) }]}
-      keyboardShouldPersistTaps="handled"
+    <AuthLayout
+      title={t("login.title")}
+      subtitle={t("login.subtitle")}
+      backgroundColor={palette.screen}
+      titleColor={palette.title}
+      subtitleColor={palette.subtitle}
     >
-      <View style={styles.heroBlock}>
-        <View style={styles.logoWrap}>
-          <Image source={APP_LOGO} style={styles.logo} resizeMode="contain" />
-        </View>
-
-        <Text style={[styles.title, { color: palette.title, fontFamily: typography.heading }]}>{t("login.title")}</Text>
-        <Text style={[styles.subtitle, { color: palette.subtitle, fontFamily: typography.body }]}>{t("login.subtitle")}</Text>
-      </View>
-
-      <View style={[styles.card, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder, shadowColor: palette.cardShadow }]}>
+      <View style={[styles.card, authWebStyles.card, { backgroundColor: palette.cardBg, borderColor: palette.cardBorder, shadowColor: palette.cardShadow }]}>
         <Text style={[styles.label, { color: palette.label, fontFamily: typography.title }]}>{t("login.email")}</Text>
         <Input
           placeholder={t("login.emailPlaceholder")}
@@ -116,7 +110,7 @@ export function LoginScreen() {
           </Text>
         ) : null}
       </View>
-    </ScrollView>
+    </AuthLayout>
   );
 }
 
@@ -157,37 +151,6 @@ const darkPalette = {
 } as const;
 
 const styles = StyleSheet.create({
-  container: {
-    paddingHorizontal: 26,
-    paddingBottom: 36,
-    gap: 18
-  },
-  heroBlock: {
-    alignItems: "center",
-    gap: 10
-  },
-  logoWrap: {
-    width: 158,
-    height: 158,
-    borderRadius: 2,
-    alignItems: "center",
-    justifyContent: "center"
-  },
-  logo: {
-    width: 138,
-    height: 138
-  },
-  title: {
-    fontSize: 44,
-    fontWeight: "900",
-    textAlign: "center",
-    lineHeight: 50
-  },
-  subtitle: {
-    fontSize: 17,
-    fontWeight: "700",
-    textAlign: "center"
-  },
   card: {
     borderWidth: 2,
     borderRadius: 26,
@@ -232,15 +195,3 @@ const styles = StyleSheet.create({
     fontWeight: "700"
   }
 });
-
-function mapAuthError(error: unknown, t: (key: string) => string) {
-  const raw = error instanceof Error ? error.message : "";
-  const message = raw.toLowerCase();
-  if (message.includes("email not confirmed")) {
-    return t("auth.emailNotConfirmed");
-  }
-  if (message.includes("invalid login credentials")) {
-    return t("auth.invalidCredentials");
-  }
-  return raw || t("settings.authError");
-}

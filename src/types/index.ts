@@ -32,6 +32,17 @@ export type ExerciseLibraryItem = {
 export type Weekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
 export type WorkoutScheduleMode = "sequence" | "weekday";
 
+export type WeeklyTrainingChoice = {
+  mode: "count" | "weekdays";
+  daysPerWeek: number;
+  weekdays: Weekday[];
+};
+
+export type WeeklyTrainingPlan = WeeklyTrainingChoice & {
+  weekStart: string;
+  selectedAtIso: string;
+};
+
 export type WorkoutReminderSettings = {
   enabled: boolean;
   hour: number;
@@ -135,6 +146,11 @@ export type CloudBackupPayload = {
   profile: UserProfile | null;
   scheduleMode: WorkoutScheduleMode;
   workoutReminderSettings?: WorkoutReminderSettings;
+  weeklyTrainingPlans?: WeeklyTrainingPlan[];
+  waterReminderSettings?: { enabled: boolean; intervalMinutes: number; startHour: number; endHour: number };
+  avatar?: "m-slim" | "m-slim-glasses" | "m-broad" | "m-broad-glasses" | "f-slim" | "f-slim-glasses" | "f-broad" | "f-broad-glasses" | null;
+  theme?: AppTheme;
+  language?: AppLanguage;
   templates: WorkoutTemplate[];
   templateExercises: TemplateExercise[];
   exerciseLibrary: ExerciseLibraryItem[];

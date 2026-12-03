@@ -140,6 +140,9 @@ export async function simulateTemplateRefreshReminderNow(language: AppLanguage, 
 }
 
 export async function applyWorkoutReminderSchedule(settings: WorkoutReminderSettings, language: AppLanguage) {
+  if (Platform.OS === "web") {
+    return;
+  }
   await cancelWorkoutReminderSchedule();
 
   const granted = await ensureNotificationPermission();
@@ -182,6 +185,10 @@ async function cancelWorkoutReminderSchedule() {
 }
 
 async function ensureNotificationPermission() {
+  // O agendamento local do Expo é nativo; pedir permissão no web pode bloquear a inicialização.
+  if (Platform.OS === "web") {
+    return false;
+  }
   const permissions = await Notifications.getPermissionsAsync();
   if (permissions.granted) {
     return true;

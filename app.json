@@ -33,7 +33,7 @@
       }
     },
     "web": {
-      "favicon": "./src/img/logo_fitgamify_icon.png"
+      "favicon": "./src/img/monkey-transparent.png"
     },
     "plugins": [
       "expo-notifications",

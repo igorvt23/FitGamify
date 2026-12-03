@@ -1,37 +1,39 @@
-import { CloudBackupPayload } from "../types";
-import { isSupabaseConfigured, supabase } from "./supabase";
+import { doc, runTransaction } from "firebase/firestore";
 
-const TABLE_NAME = "user_backups";
+import { joinBackup, splitBackup, validateChunkCount } from "../core/backupChunks";
+import { CloudBackupPayload } from "../types";
+import { requireCloudUser } from "./firebase";
 
 export async function pushBackup(userId: string, payload: CloudBackupPayload) {
-  if (!isSupabaseConfigured) {
-    throw new Error("Supabase nao configurado.");
-  }
-
-  const { error } = await supabase.from(TABLE_NAME).upsert(
-    {
-      user_id: userId,
-      payload,
-      updated_at: new Date().toISOString()
-    },
-    { onConflict: "user_id" }
-  );
-
-  if (error) {
-    throw error;
-  }
+  const { database } = requireCloudUser(userId);
+  const chunks = splitBackup(payload);
+  const reference = doc(database, "user_backups", userId);
+  await runTransaction(database, async (transaction) => {
+    const previous = await transaction.get(reference);
+    const previousCount = previous.exists() ? validateChunkCount(previous.data().chunkCount) : 0;
+    // Partes e manifesto mudam juntos, preservando o último backup se houver falha.
+    chunks.forEach((content, index) => transaction.set(doc(reference, "chunks", String(index)), { content }));
+    for (let index = chunks.length; index < previousCount; index++) {
+      transaction.delete(doc(reference, "chunks", String(index)));
+    }
+    transaction.set(reference, { format: 1, chunkCount: chunks.length, updatedAtIso: new Date().toISOString() });
+  });
 }
 
 export async function pullBackup(userId: string): Promise<CloudBackupPayload | null> {
-  if (!isSupabaseConfigured) {
-    return null;
-  }
-
-  const { data, error } = await supabase.from(TABLE_NAME).select("payload").eq("user_id", userId).single();
-  if (error || !data?.payload) {
-    return null;
-  }
-
-  return data.payload as CloudBackupPayload;
+  const { database } = requireCloudUser(userId);
+  const reference = doc(database, "user_backups", userId);
+  // A leitura transacional evita misturar partes quando outro aparelho salva.
+  return runTransaction(database, async (transaction) => {
+    const manifest = await transaction.get(reference);
+    if (!manifest.exists()) {
+      return null;
+    }
+    if (manifest.data().format !== 1) {
+      throw new Error("Formato de backup nao suportado.");
+    }
+    const count = validateChunkCount(manifest.data().chunkCount);
+    const chunks = await Promise.all(Array.from({ length: count }, (_, index) => transaction.get(doc(reference, "chunks", String(index)))));
+    return joinBackup(chunks.map((chunk) => chunk.exists() ? chunk.data().content : undefined));
+  });
 }
-
