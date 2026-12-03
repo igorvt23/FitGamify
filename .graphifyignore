@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.expo/
+.git/
+.graphify-runtime/
+graphify-out/
+legacy-ios-swift/
+.env
+.env.*
+package-lock.json
