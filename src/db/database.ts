@@ -10,6 +10,7 @@ import {
   ExerciseSetLog,
   ExerciseLibraryItem,
   FitnessGoal,
+  MuscleGroup,
   TemplateExercise,
   UserProfile,
   Weekday,
@@ -79,6 +80,7 @@ export async function initDatabase() {
       is_completed INTEGER NOT NULL DEFAULT 0,
       image_key TEXT NOT NULL,
       set_logs TEXT NOT NULL DEFAULT '[]',
+      target_muscle TEXT,
       FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS achievements (
@@ -129,6 +131,7 @@ export async function initDatabase() {
       default_weight_label TEXT NOT NULL DEFAULT '0',
       is_active INTEGER NOT NULL DEFAULT 1,
       image_key TEXT NOT NULL,
+      target_muscle TEXT,
       FOREIGN KEY(template_id) REFERENCES workout_templates(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -423,6 +426,7 @@ export async function createWorkoutForDate(dateIso: string, templateId?: string 
         anxietyLevel: null,
         isCompleted: false,
         imageKey: item.imageKey,
+        targetMuscle: item.targetMuscle ?? null,
         setLogs: buildInitialSetLogs(item.repScheme)
       }))
     : fallbackExercises;
@@ -440,6 +444,7 @@ export async function createWorkoutForDate(dateIso: string, templateId?: string 
       anxietyLevel: entry.anxietyLevel,
       isCompleted: entry.isCompleted,
       imageKey: entry.imageKey,
+      targetMuscle: entry.targetMuscle ?? null,
       setLogs: entry.setLogs
     });
   }
@@ -671,7 +676,7 @@ export async function getTemplateExercises(templateId: string, includeInactive =
       isActiveRaw?: number;
     }
   >(
-    `SELECT id, template_id as templateId, exercise_name as exerciseName, rep_scheme as repScheme, default_weight_kg as defaultWeightKg, default_weight_label as defaultWeightLabel, image_key as imageKey, is_active as isActiveRaw FROM template_exercises WHERE template_id = ?${whereActiveClause} ORDER BY rowid ASC`,
+    `SELECT id, template_id as templateId, exercise_name as exerciseName, rep_scheme as repScheme, default_weight_kg as defaultWeightKg, default_weight_label as defaultWeightLabel, image_key as imageKey, target_muscle as targetMuscle, is_active as isActiveRaw FROM template_exercises WHERE template_id = ?${whereActiveClause} ORDER BY rowid ASC`,
     templateId
   );
   return rows.map((item) => ({
@@ -702,8 +707,8 @@ export async function createTemplate(name: string, muscleGroup: string, assigned
   return templateId;
 }
 
-export async function addExerciseToTemplate(templateId: string, exerciseName: string, repScheme: string, imageKey: string) {
-  await addExerciseToTemplateWithWeight(templateId, exerciseName, repScheme, "0", imageKey);
+export async function addExerciseToTemplate(templateId: string, exerciseName: string, repScheme: string, imageKey: string, targetMuscle: MuscleGroup | null = null) {
+  await addExerciseToTemplateWithWeight(templateId, exerciseName, repScheme, "0", imageKey, targetMuscle);
 }
 
 export async function addExerciseToTemplateWithWeight(
@@ -711,7 +716,8 @@ export async function addExerciseToTemplateWithWeight(
   exerciseName: string,
   repScheme: string,
   defaultWeightLabel: string,
-  imageKey: string
+  imageKey: string,
+  targetMuscle: MuscleGroup | null = null
 ) {
   await insertTemplateExerciseRow({
     id: cryptoRandomId(),
@@ -720,7 +726,8 @@ export async function addExerciseToTemplateWithWeight(
     repScheme,
     defaultWeightKg: parseWeightLabelToNumber(defaultWeightLabel),
     defaultWeightLabel,
-    imageKey
+    imageKey,
+    targetMuscle
   });
 }
 
@@ -750,6 +757,7 @@ export async function updateTemplateExercise(
     repScheme: string;
     defaultWeightLabel: string;
     imageKey: string;
+    targetMuscle: MuscleGroup | null;
   }
 ) {
   const columns = await getTemplateExercisesLegacyColumns();
@@ -757,13 +765,14 @@ export async function updateTemplateExercise(
   const normalizedDefaultWeightLabel = normalizeWeightLabel(params.defaultWeightLabel);
   const normalizedDefaultWeightKg = parseWeightLabelToNumber(normalizedDefaultWeightLabel);
   const { sets, reps } = extractLegacySetAndRepValues(normalizedRepScheme);
-  const assignments = ["exercise_name = ?", "rep_scheme = ?", "default_weight_kg = ?", "default_weight_label = ?", "image_key = ?"];
-  const values: Array<string | number> = [
+  const assignments = ["exercise_name = ?", "rep_scheme = ?", "default_weight_kg = ?", "default_weight_label = ?", "image_key = ?", "target_muscle = ?"];
+  const values: Array<string | number | null> = [
     params.exerciseName.trim(),
     normalizedRepScheme,
     normalizedDefaultWeightKg,
     normalizedDefaultWeightLabel,
-    params.imageKey
+    params.imageKey,
+    params.targetMuscle
   ];
 
   if (columns.hasSetColumn) {
@@ -929,6 +938,7 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
           anxietyLevel: exercise.anxietyLevel ?? null,
           isCompleted: exercise.isCompleted,
           imageKey: exercise.imageKey,
+          targetMuscle: exercise.targetMuscle ?? null,
           setLogs: normalizedSetLogs
         });
       }
@@ -992,7 +1002,8 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
         defaultWeightKg: item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0,
         defaultWeightLabel: item.defaultWeightLabel ?? String(item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0),
         imageKey: item.imageKey || "dumbbell",
-        isActive: legacyItem.isActive ?? true
+        isActive: legacyItem.isActive ?? true,
+        targetMuscle: item.targetMuscle ?? null
       });
     }
 
@@ -1043,7 +1054,7 @@ async function getExercisesBySessionId(sessionId: string): Promise<Exercise[]> {
       setLogsRaw: string;
     }
   >(
-    "SELECT id, name, rep_scheme as repScheme, planned_weight_kg as plannedWeightKg, weight_kg as weightKg, intensity, anxiety_level as anxietyLevel, is_completed as isCompleted, image_key as imageKey, set_logs as setLogsRaw FROM exercises WHERE session_id = ? ORDER BY rowid ASC",
+    "SELECT id, name, rep_scheme as repScheme, planned_weight_kg as plannedWeightKg, weight_kg as weightKg, intensity, anxiety_level as anxietyLevel, is_completed as isCompleted, image_key as imageKey, target_muscle as targetMuscle, set_logs as setLogsRaw FROM exercises WHERE session_id = ? ORDER BY rowid ASC",
     sessionId
   );
   return rows.map((entry) => ({
@@ -1212,11 +1223,13 @@ async function runMigration() {
   await addColumnIfMissing("template_exercises", "default_weight_kg", "REAL NOT NULL DEFAULT 0");
   await addColumnIfMissing("template_exercises", "default_weight_label", "TEXT NOT NULL DEFAULT '0'");
   await addColumnIfMissing("template_exercises", "is_active", "INTEGER NOT NULL DEFAULT 1");
+  await addColumnIfMissing("template_exercises", "target_muscle", "TEXT");
   await addColumnIfMissing("exercises", "rep_scheme", "TEXT NOT NULL DEFAULT '4x10'");
   await addColumnIfMissing("exercises", "planned_weight_kg", "REAL NOT NULL DEFAULT 0");
   await addColumnIfMissing("exercises", "is_completed", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("exercises", "set_logs", "TEXT NOT NULL DEFAULT '[]'");
   await addColumnIfMissing("exercises", "anxiety_level", "INTEGER");
+  await addColumnIfMissing("exercises", "target_muscle", "TEXT");
   await addColumnIfMissing("user_profile", "full_name", "TEXT");
   await addColumnIfMissing("user_profile", "age", "INTEGER");
   await addColumnIfMissing("user_profile", "height_cm", "REAL");
@@ -1350,6 +1363,7 @@ type ExerciseInsertInput = {
   isCompleted: boolean;
   imageKey: string;
   setLogs: ExerciseSetLog[];
+  targetMuscle?: MuscleGroup | null;
 };
 
 type TemplateExerciseInsertInput = {
@@ -1361,6 +1375,7 @@ type TemplateExerciseInsertInput = {
   defaultWeightLabel?: string;
   imageKey: string;
   isActive?: boolean;
+  targetMuscle?: MuscleGroup | null;
 };
 
 async function insertWorkoutTemplateRow(input: WorkoutTemplateInsertInput) {
@@ -1415,7 +1430,8 @@ async function insertExerciseRow(input: ExerciseInsertInput) {
     "anxiety_level",
     "is_completed",
     "image_key",
-    "set_logs"
+    "set_logs",
+    "target_muscle"
   ];
   const values: Array<string | number | null> = [
     input.id,
@@ -1428,7 +1444,8 @@ async function insertExerciseRow(input: ExerciseInsertInput) {
     input.anxietyLevel,
     input.isCompleted ? 1 : 0,
     input.imageKey,
-    JSON.stringify(normalizedSetLogs)
+    JSON.stringify(normalizedSetLogs),
+    input.targetMuscle ?? null
   ];
 
   if (columns.hasSetColumn) {
@@ -1460,8 +1477,8 @@ async function insertTemplateExerciseRow(input: TemplateExerciseInsertInput) {
   const normalizedIsActive = input.isActive ?? true;
   const { sets, reps } = extractLegacySetAndRepValues(normalizedRepScheme);
 
-  const columnNames = ["id", "template_id", "exercise_name", "rep_scheme", "default_weight_kg", "default_weight_label", "is_active", "image_key"];
-  const values: Array<string | number> = [
+  const columnNames = ["id", "template_id", "exercise_name", "rep_scheme", "default_weight_kg", "default_weight_label", "is_active", "image_key", "target_muscle"];
+  const values: Array<string | number | null> = [
     input.id,
     input.templateId,
     input.exerciseName.trim(),
@@ -1469,7 +1486,8 @@ async function insertTemplateExerciseRow(input: TemplateExerciseInsertInput) {
     normalizedDefaultWeightKg,
     normalizedDefaultWeightLabel,
     normalizedIsActive ? 1 : 0,
-    input.imageKey || "dumbbell"
+    input.imageKey || "dumbbell",
+    input.targetMuscle ?? null
   ];
 
   if (columns.hasSetColumn) {

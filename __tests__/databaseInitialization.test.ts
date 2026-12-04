@@ -42,6 +42,9 @@ describe("database initialization", () => {
     expect(sqlite.openDatabaseAsync).toHaveBeenCalledWith("fitgamify.db");
     expect(sqlite.openDatabaseSync).not.toHaveBeenCalled();
     expect(connection.execAsync.mock.calls[0][0]).toContain("CREATE TABLE IF NOT EXISTS workout_sessions");
+    expect(connection.execAsync.mock.calls[0][0]).toContain("target_muscle TEXT");
+    expect(connection.execAsync).toHaveBeenCalledWith("ALTER TABLE exercises ADD COLUMN target_muscle TEXT;");
+    expect(connection.execAsync).toHaveBeenCalledWith("ALTER TABLE template_exercises ADD COLUMN target_muscle TEXT;");
     expect(connection.getAllAsync).toHaveBeenCalledWith("PRAGMA table_info(workout_templates)");
     await database.initDatabase();
     expect(sqlite.openDatabaseAsync).toHaveBeenCalledTimes(1);
@@ -98,6 +101,28 @@ describe("database initialization", () => {
     );
     connection.getFirstAsync.mockResolvedValueOnce({ value: "1" });
     await expect(database.isCloudSyncInitialized("user-1")).resolves.toBe(true);
+  });
+
+  it("saves the selected muscle on template exercises", async () => {
+    const { sqlite, database, connection } = await loadDatabase();
+    (sqlite.openDatabaseAsync as jest.Mock).mockResolvedValue(connection);
+    await database.initDatabase();
+    connection.runAsync.mockClear();
+
+    await database.addExerciseToTemplateWithWeight("template-1", "Supino", "4x10", "20", "dumbbell", "chest");
+    expect(connection.runAsync.mock.calls.at(-1)?.[0]).toContain("target_muscle");
+    expect(connection.runAsync.mock.calls.at(-1)?.at(-1)).toBe("chest");
+
+    connection.runAsync.mockClear();
+    await database.updateTemplateExercise("exercise-1", {
+      exerciseName: "Supino inclinado",
+      repScheme: "4x10",
+      defaultWeightLabel: "20",
+      imageKey: "dumbbell",
+      targetMuscle: "triceps"
+    });
+    expect(connection.runAsync.mock.calls.at(-1)?.[0]).toContain("target_muscle = ?");
+    expect(connection.runAsync.mock.calls.at(-1)?.at(-2)).toBe("triceps");
   });
 
   it("stores avatar and water preferences under the owning account", async () => {

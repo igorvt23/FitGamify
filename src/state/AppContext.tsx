@@ -73,6 +73,7 @@ import {
   AuthUser,
   ExerciseLibraryItem,
   FitnessGoal,
+  MuscleGroup,
   SignUpInput,
   TemplateExercise,
   UserProfile,
@@ -119,10 +120,17 @@ type AppContextData = {
     muscleGroup: string;
     assignedWeekdays: Weekday[];
     orderIndex?: number;
-    exercises: Array<{ exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string }>;
+    exercises: Array<{ exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string; targetMuscle?: MuscleGroup | null }>;
   }) => Promise<void>;
   moveTemplate: (templateId: string, direction: "up" | "down") => Promise<void>;
-  updateTemplateInfo: (templateId: string, name: string, muscleGroup: string, assignedWeekdays: Weekday[]) => Promise<void>;
+  saveTemplateEdit: (params: {
+    templateId: string;
+    name: string;
+    muscleGroup: string;
+    assignedWeekdays: Weekday[];
+    updatedExercises: Array<{ exerciseId: string; exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string; targetMuscle: MuscleGroup | null }>;
+    newExercises: Array<{ exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string; targetMuscle: MuscleGroup | null }>;
+  }) => Promise<void>;
   deleteTemplateById: (templateId: string) => Promise<void>;
   addExerciseToTemplateById: (params: {
     templateId: string;
@@ -130,13 +138,7 @@ type AppContextData = {
     repScheme: string;
     defaultWeightLabel: string;
     imageKey: string;
-  }) => Promise<void>;
-  updateTemplateExerciseById: (params: {
-    exerciseId: string;
-    exerciseName: string;
-    repScheme: string;
-    defaultWeightLabel: string;
-    imageKey: string;
+    targetMuscle?: MuscleGroup | null;
   }) => Promise<void>;
   deleteTemplateExerciseById: (exerciseId: string) => Promise<void>;
   setTemplateActiveById: (templateId: string, isActive: boolean) => Promise<void>;
@@ -728,7 +730,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       muscleGroup: string;
       assignedWeekdays: Weekday[];
       orderIndex?: number;
-      exercises: Array<{ exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string }>;
+      exercises: Array<{ exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string; targetMuscle?: MuscleGroup | null }>;
     }) => {
       const templateId = await createTemplate(params.name, params.muscleGroup, params.assignedWeekdays, params.orderIndex);
       await clearTemplateExercises(templateId);
@@ -742,7 +744,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
           item.exerciseName,
           item.repScheme,
           item.defaultWeightLabel,
-          item.imageKey || "dumbbell"
+          item.imageKey || "dumbbell",
+          item.targetMuscle ?? null
         );
       }
 
@@ -761,9 +764,35 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     [refreshAll, syncAfterChange]
   );
 
-  const updateTemplateInfo = useCallback(
-    async (templateId: string, name: string, muscleGroup: string, assignedWeekdays: Weekday[]) => {
-      await updateTemplate(templateId, name, muscleGroup, assignedWeekdays);
+  const saveTemplateEdit = useCallback(
+    async (params: {
+      templateId: string;
+      name: string;
+      muscleGroup: string;
+      assignedWeekdays: Weekday[];
+      updatedExercises: Array<{ exerciseId: string; exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string; targetMuscle: MuscleGroup | null }>;
+      newExercises: Array<{ exerciseName: string; repScheme: string; defaultWeightLabel: string; imageKey: string; targetMuscle: MuscleGroup | null }>;
+    }) => {
+      await updateTemplate(params.templateId, params.name, params.muscleGroup, params.assignedWeekdays);
+      for (const exercise of params.updatedExercises) {
+        await updateTemplateExercise(exercise.exerciseId, {
+          exerciseName: exercise.exerciseName,
+          repScheme: exercise.repScheme,
+          defaultWeightLabel: exercise.defaultWeightLabel,
+          imageKey: exercise.imageKey,
+          targetMuscle: exercise.targetMuscle
+        });
+      }
+      for (const exercise of params.newExercises) {
+        await addExerciseToTemplateWithWeight(
+          params.templateId,
+          exercise.exerciseName,
+          exercise.repScheme,
+          exercise.defaultWeightLabel,
+          exercise.imageKey,
+          exercise.targetMuscle
+        );
+      }
       await refreshAll();
       await syncAfterChange();
     },
@@ -786,34 +815,16 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       repScheme: string;
       defaultWeightLabel: string;
       imageKey: string;
+        targetMuscle?: MuscleGroup | null;
     }) => {
       await addExerciseToTemplateWithWeight(
         params.templateId,
         params.exerciseName,
         params.repScheme,
         params.defaultWeightLabel,
-        params.imageKey || "dumbbell"
+        params.imageKey || "dumbbell",
+        params.targetMuscle ?? null
       );
-      await refreshAll();
-      await syncAfterChange();
-    },
-    [refreshAll, syncAfterChange]
-  );
-
-  const updateTemplateExerciseById = useCallback(
-    async (params: {
-      exerciseId: string;
-      exerciseName: string;
-      repScheme: string;
-      defaultWeightLabel: string;
-      imageKey: string;
-    }) => {
-      await updateTemplateExercise(params.exerciseId, {
-        exerciseName: params.exerciseName,
-        repScheme: params.repScheme,
-        defaultWeightLabel: params.defaultWeightLabel,
-        imageKey: params.imageKey || "dumbbell"
-      });
       await refreshAll();
       await syncAfterChange();
     },
@@ -979,10 +990,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createExerciseLibrary,
       saveTemplate,
       moveTemplate,
-      updateTemplateInfo,
+      saveTemplateEdit,
       deleteTemplateById,
       addExerciseToTemplateById,
-      updateTemplateExerciseById,
       deleteTemplateExerciseById,
       setTemplateActiveById,
       setTemplateExerciseActiveById,
@@ -1029,10 +1039,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       createExerciseLibrary,
       saveTemplate,
       moveTemplate,
-      updateTemplateInfo,
+      saveTemplateEdit,
       deleteTemplateById,
       addExerciseToTemplateById,
-      updateTemplateExerciseById,
       deleteTemplateExerciseById,
       setTemplateActiveById,
       setTemplateExerciseActiveById,
