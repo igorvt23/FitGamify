@@ -1,4 +1,4 @@
-import { applyWorkoutPatch, handleJarvisApi, normalizeCreateWorkout } from "../src/server/jarvisApi";
+import { applyWorkoutPatch, handleJarvisApi, normalizeCreateWorkout, resolveJarvisUrl } from "../src/server/jarvisApi";
 import { CloudBackupPayload, WorkoutWithExercises } from "../src/types";
 import { mergeWorkoutBackups } from "../src/core/mergeBackup";
 
@@ -167,5 +167,82 @@ describe("backup merge for external API writes", () => {
     const inactive = { ...workout, isActive: false, updatedAtIso: "2026-12-01T15:30:00.000Z" };
     const merged = mergeWorkoutBackups(emptyPayload([stale]), emptyPayload([inactive]));
     expect(merged.workouts[0].isActive).toBe(false);
+  });
+});
+
+describe("roteamento da API JARVIS no Vercel", () => {
+  it("reconstrói /workouts/:id a partir da URL reescrita pelo vercel.json", () => {
+    const url = resolveJarvisUrl("/api/jarvis?__jarvis_path=workouts%2F00c9171a-e191-484f-9693-0981019db5ef");
+    expect(url.pathname).toBe("/api/jarvis/workouts/00c9171a-e191-484f-9693-0981019db5ef");
+    expect(url.searchParams.has("__jarvis_path")).toBe(false);
+  });
+
+  it("aceita o parâmetro sem codificação e preserva os demais filtros", () => {
+    const url = resolveJarvisUrl("/api/jarvis?__jarvis_path=workouts&from=2026-12-07&to=2026-12-11");
+    expect(url.pathname).toBe("/api/jarvis/workouts");
+    expect(url.searchParams.get("from")).toBe("2026-12-07");
+    expect(url.searchParams.get("to")).toBe("2026-12-11");
+  });
+
+  it("aceita IDs no formato antigo", () => {
+    const url = resolveJarvisUrl("/api/jarvis?__jarvis_path=workouts/1796303247668-f09e1ae7");
+    expect(url.pathname).toBe("/api/jarvis/workouts/1796303247668-f09e1ae7");
+  });
+
+  it("mantém a URL original quando ela não foi reescrita", () => {
+    expect(resolveJarvisUrl("/api/jarvis/workouts/abc").pathname).toBe("/api/jarvis/workouts/abc");
+  });
+
+  it("ignora barras extras no caminho reescrito", () => {
+    expect(resolveJarvisUrl("/api/jarvis?__jarvis_path=/workouts//abc/").pathname).toBe("/api/jarvis/workouts/abc");
+  });
+
+  async function callRewritten(method: string, rawUrl: string, headers: Record<string, string> = {}) {
+    const previousToken = process.env.JARVIS_API_TOKEN;
+    const previousUid = process.env.JARVIS_OWNER_UID;
+    process.env.JARVIS_API_TOKEN = "c".repeat(64);
+    process.env.JARVIS_OWNER_UID = "igor-fixed-uid";
+    let status = 0;
+    let body: unknown;
+    const request = {
+      method,
+      url: rawUrl,
+      headers: { authorization: `Bearer ${"c".repeat(64)}`, ...headers }
+    } as Parameters<typeof handleJarvisApi>[0];
+    const response = {
+      setHeader: () => undefined,
+      status(code: number) { status = code; return this; },
+      json(value: unknown) { body = value; }
+    } as unknown as Parameters<typeof handleJarvisApi>[1];
+    try {
+      await handleJarvisApi(request, response);
+      return { status, body };
+    } finally {
+      if (previousToken === undefined) delete process.env.JARVIS_API_TOKEN;
+      else process.env.JARVIS_API_TOKEN = previousToken;
+      if (previousUid === undefined) delete process.env.JARVIS_OWNER_UID;
+      else process.env.JARVIS_OWNER_UID = previousUid;
+    }
+  }
+
+  it("a rota por ID chega ao handler de treino (não dá 404) via URL reescrita", async () => {
+    // ID inválido de propósito: prova que a rota /workouts/:id foi reconhecida, sem acessar o Firestore.
+    const result = await callRewritten("GET", "/api/jarvis?__jarvis_path=workouts/id.invalido");
+    expect(result).toEqual({ status: 400, body: { error: "ID de treino inválido." } });
+  });
+
+  it("PATCH por ID via URL reescrita é aceito pela rota", async () => {
+    const result = await callRewritten("PATCH", "/api/jarvis?__jarvis_path=workouts/abc", { "content-type": "text/plain" });
+    expect(result).toEqual({ status: 415, body: { error: "Content-Type deve ser application/json." } });
+  });
+
+  it("DELETE continua proibido também pela URL reescrita", async () => {
+    const result = await callRewritten("DELETE", "/api/jarvis?__jarvis_path=workouts/abc");
+    expect(result.status).toBe(405);
+  });
+
+  it("caminhos desconhecidos devolvem o 404 da própria API", async () => {
+    const result = await callRewritten("GET", "/api/jarvis?__jarvis_path=stats/x");
+    expect(result).toEqual({ status: 404, body: { error: "Rota JARVIS não encontrada." } });
   });
 });

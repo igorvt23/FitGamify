@@ -16,6 +16,7 @@ import { Input } from "../components/ui/Input";
 import { TEMPLATE_REFRESH_INTERVAL_MONTHS, getTemplatesNeedingRefresh } from "../core/templateRefresh";
 import { ArcadeScene } from "../components/ArcadeScene";
 import { CommunitySummary } from "../components/CommunitySummary";
+import { UpcomingWorkoutsCard } from "../components/UpcomingWorkoutsCard";
 
 const DIFFICULTIES: DifficultyLevel[] = ["easy", "medium", "hard"];
 const MAX_REPS = 200;
@@ -153,6 +154,8 @@ export function WorkoutScreen() {
           </Text>
         </Card>
       ) : null}
+
+      <UpcomingWorkoutsCard />
 
       {todayWorkouts.length === 0 ? (
         <ResponsiveGrid>

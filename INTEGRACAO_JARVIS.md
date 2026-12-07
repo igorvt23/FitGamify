@@ -287,6 +287,26 @@ Resposta `200`:
 
 XP segue a regra atual: 100 XP por dia UTC com check-in e 500 XP por nível. Inativar um treino remove sua contribuição às estatísticas da API e aos cálculos do app depois que o backup inativo for restaurado no aparelho.
 
+## Roteamento na Vercel
+
+O projeto não usa Next.js, e nesse caso a Vercel não casa rotas catch-all (`[...path]`) com mais de um segmento.
+Por isso a função fica em `api/jarvis.ts` e o `vercel.json` reescreve qualquer subcaminho para ela:
+
+```json
+{ "source": "/api/jarvis/:path*", "destination": "/api/jarvis?__jarvis_path=:path*" }
+```
+
+`resolveJarvisUrl` (em `src/server/jarvisApi.ts`) reconstrói o caminho original. Não volte a usar `api/jarvis/[...path].ts`:
+com ele, `GET/PATCH /workouts/:id` respondem o 404 da própria Vercel (`NOT_FOUND`) sem chegar na API.
+
+## Onde os treinos aparecem no app
+
+- Treino de **hoje**: card principal da aba Treino.
+- Treinos dos **próximos 14 dias**: seção "Próximos treinos" da aba Treino.
+- Depois do check-in: histórico e calendário do Dashboard.
+
+O app recebe os treinos da API pela sincronização com a nuvem, que roda ao entrar na conta, ao voltar para o app e ao reconectar.
+
 ## Erros
 
 Todo erro tem o formato `{"error":"mensagem clara"}`. Códigos: `400` entrada inválida; `401` token ausente/inválido; `404` treino/rota inexistente; `405` método proibido (DELETE é sempre proibido); `409` backup ainda não sincronizado ou treino inativo; `413` payload/backup acima do limite; `415` Content-Type incorreto; `500` falha interna; `503` secrets ausentes ou inválidos.

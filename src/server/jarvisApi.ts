@@ -19,6 +19,7 @@ const MAX_BODY_BYTES = 1024 * 1024;
 const MAX_EXERCISES = 50;
 const MAX_SETS_PER_EXERCISE = 30;
 const API_PREFIX = "/api/jarvis";
+const REWRITE_PATH_PARAM = "__jarvis_path";
 
 class ApiError extends Error {
   constructor(readonly status: number, message: string) {
@@ -542,6 +543,22 @@ async function routeRequest(request: JarvisRequest, response: JarvisResponse, ur
   throw new ApiError(404, "Rota JARVIS não encontrada.");
 }
 
+/**
+ * O Vercel (fora do Next.js) não casa catch-all com mais de um segmento, então o
+ * vercel.json reescreve /api/jarvis/<caminho> para /api/jarvis?__jarvis_path=<caminho>.
+ * Aqui o caminho original é reconstruído, aceite a requisição chegue reescrita ou não.
+ */
+export function resolveJarvisUrl(rawUrl: string) {
+  const url = new URL(rawUrl, "https://fitgamify.vercel.app");
+  const rewrittenPath = url.searchParams.get(REWRITE_PATH_PARAM);
+  url.searchParams.delete(REWRITE_PATH_PARAM);
+  if (rewrittenPath !== null) {
+    const cleanPath = rewrittenPath.split("/").filter(Boolean).join("/");
+    url.pathname = `${API_PREFIX}/${cleanPath}`;
+  }
+  return url;
+}
+
 export async function handleJarvisApi(request: JarvisRequest, response: JarvisResponse) {
   try {
     const { token, ownerUid } = requireConfiguration();
@@ -549,7 +566,7 @@ export async function handleJarvisApi(request: JarvisRequest, response: JarvisRe
       return sendJson(response, 401, { error: "Bearer token ausente ou inválido." });
     }
     if (!request.url) throw new ApiError(400, "URL da requisição inválida.");
-    const url = new URL(request.url, "https://fitgamify.vercel.app");
+    const url = resolveJarvisUrl(request.url);
     if (!url.pathname.startsWith(API_PREFIX + "/")) throw new ApiError(404, "Rota JARVIS não encontrada.");
     await routeRequest(request, response, url, ownerUid);
   } catch (error) {

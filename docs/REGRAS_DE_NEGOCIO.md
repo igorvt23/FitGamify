@@ -45,6 +45,11 @@ Implementação: `getSuggestedTemplatesForDate` em `src/db/database.ts`.
 - O mapa muscular do Dashboard considera o dia local selecionado pela aplicação. Uma sessão conta para cada músculo no máximo uma vez, quando o exercício é concluído ou a sessão recebe check-in. O preenchimento aumenta com até três sessões no mesmo dia.
 - Sessões antigas sem alvo por exercício usam o texto do grupo muscular do modelo como aproximação quando ele corresponde a grupos conhecidos; grupos personalizados sem correspondência não pintam o mapa.
 - A migração adiciona colunas opcionais no SQLite. Backups antigos sem músculo continuam válidos e são restaurados com alvos vazios.
+- **Próximos treinos** 🧪: a aba Treino lista os treinos planejados para os próximos 14 dias (a partir de amanhã), agrupados por data.
+  Entram só treinos ativos e sem check-in, ordenados por data e `sessionIndex`, sem repetir IDs. É assim que os treinos criados
+  pela API do JARVIS para outros dias aparecem no app; o treino de hoje aparece no card principal. Implementação: `src/core/upcomingWorkouts.ts`.
+- Treinos criados pela API chegam ao aparelho pela sincronização com a nuvem (ao entrar na conta, ao voltar para o app e ao reconectar),
+  mesclados por ID com os treinos locais, sem duplicar.
 
 ### 2.4 Mapa muscular diário
 - A tela Planos permite adicionar exercício ao editar um modelo e definir o músculo alvo de cada exercício.
