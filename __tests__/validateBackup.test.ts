@@ -16,6 +16,7 @@ describe("external backup validation", () => {
     { ...valid(), workouts: [{ id: "1", dateIso: "2026-12-03", exercises: null }] },
     { ...valid(), templates: [{ id: "same", name: "A", muscleGroup: "Legs" }, { id: "same", name: "B", muscleGroup: "Arms" }] },
     { ...valid(), templateExercises: [{ id: "1", templateId: "missing", exerciseName: "Squat" }] },
+    { ...valid(), templates: [{ id: "1", name: "A", muscleGroup: "Legs" }], templateExercises: [{ id: "2", templateId: "1", exerciseName: "Squat", targetMuscle: "unknown" }] },
     { ...valid(), profile: { id: "1", displayName: "User", currentStreak: NaN } },
     { ...valid(), exerciseLibrary: [{ id: "1", name: { sql: "invalid" }, imageKey: "test", createdAtIso: "2026-12-03" }] },
     { ...valid(), workouts: [{ id: "1", dateIso: "2026-12-03", exercises: [{ id: "1", name: "Squat", imageKey: "test", weightKg: Infinity, intensity: 5, isCompleted: false }] }] },

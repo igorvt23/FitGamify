@@ -2,6 +2,18 @@ export type AppTheme = "light" | "dark" | "system";
 export type AppLanguage = "pt-BR" | "en" | "es";
 
 export type DifficultyLevel = "easy" | "medium" | "hard";
+export type MuscleGroup =
+  | "chest"
+  | "back"
+  | "shoulders"
+  | "biceps"
+  | "triceps"
+  | "forearms"
+  | "abs"
+  | "glutes"
+  | "quadriceps"
+  | "hamstrings"
+  | "calves";
 
 export type ExerciseSetLog = {
   targetReps: number;
@@ -20,6 +32,7 @@ export type Exercise = {
   isCompleted: boolean;
   imageKey: string;
   setLogs: ExerciseSetLog[];
+  targetMuscle?: MuscleGroup | null;
 };
 
 export type ExerciseLibraryItem = {
@@ -69,6 +82,7 @@ export type TemplateExercise = {
   defaultWeightLabel: string;
   imageKey: string;
   isActive: boolean;
+  targetMuscle?: MuscleGroup | null;
 };
 
 export type WorkoutSession = {
@@ -80,6 +94,10 @@ export type WorkoutSession = {
   templateName: string | null;
   muscleGroup: string | null;
   notes: string | null;
+  type?: string | null;
+  durationMinutes?: number | null;
+  isActive?: boolean;
+  updatedAtIso?: string;
 };
 
 export type AchievementCode =

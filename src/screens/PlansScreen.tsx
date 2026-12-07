@@ -7,24 +7,27 @@ import { Badge } from "../components/ui/Badge";
 import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Input } from "../components/ui/Input";
+import { MuscleSelector } from "../components/MuscleSelector";
 import { TEMPLATE_REFRESH_INTERVAL_MONTHS, getTemplatesNeedingRefresh } from "../core/templateRefresh";
 import { useI18n } from "../i18n";
 import { useAppContext } from "../state/AppContext";
 import { ScreenLayout, ResponsiveGrid, ResponsivePanel } from "../components/ResponsiveLayout";
 import { useTheme } from "../theme/useTheme";
-import { TemplateExercise, WorkoutTemplate } from "../types";
+import { MuscleGroup, TemplateExercise, WorkoutTemplate } from "../types";
 
 type DraftExercise = {
   exerciseName: string;
   repScheme: string;
   defaultWeightLabel: string;
   imageKey: string;
+  targetMuscle: MuscleGroup | null;
 };
 
 type ExerciseEditDraft = {
   exerciseName: string;
   repScheme: string;
   defaultWeightLabel: string;
+  targetMuscle: MuscleGroup | null;
 };
 
 export function PlansScreen() {
@@ -36,8 +39,7 @@ export function PlansScreen() {
     fetchTemplateExercises,
     setTemplateActiveById,
     setTemplateExerciseActiveById,
-    updateTemplateInfo,
-    updateTemplateExerciseById,
+    saveTemplateEdit,
     moveTemplate
   } = useAppContext();
   const { colors, typography } = useTheme();
@@ -49,6 +51,7 @@ export function PlansScreen() {
   const [exerciseName, setExerciseName] = useState("");
   const [repScheme, setRepScheme] = useState("4x10");
   const [defaultWeightLabel, setDefaultWeightLabel] = useState("0");
+  const [exerciseMuscle, setExerciseMuscle] = useState<MuscleGroup | null>(null);
   const [draftExercises, setDraftExercises] = useState<DraftExercise[]>([]);
   const [templateCounts, setTemplateCounts] = useState<Record<string, number>>({});
   const [expandedTemplateId, setExpandedTemplateId] = useState<string | null>(null);
@@ -59,6 +62,11 @@ export function PlansScreen() {
   const [editingTemplateId, setEditingTemplateId] = useState<string | null>(null);
   const [editingTemplateMuscleGroup, setEditingTemplateMuscleGroup] = useState("");
   const [editingExerciseDrafts, setEditingExerciseDrafts] = useState<Record<string, ExerciseEditDraft>>({});
+  const [newExerciseDrafts, setNewExerciseDrafts] = useState<ExerciseEditDraft[]>([]);
+  const [newExerciseName, setNewExerciseName] = useState("");
+  const [newExerciseRepScheme, setNewExerciseRepScheme] = useState("4x10");
+  const [newExerciseWeightLabel, setNewExerciseWeightLabel] = useState("0");
+  const [newExerciseMuscle, setNewExerciseMuscle] = useState<MuscleGroup | null>(null);
 
   const orderedTemplates = useMemo(() => templates.filter((item) => item.isActive), [templates]);
   const templatesNeedingRefresh = useMemo(() => getTemplatesNeedingRefresh(orderedTemplates), [orderedTemplates]);
@@ -112,12 +120,14 @@ export function PlansScreen() {
         exerciseName: exerciseName.trim(),
         repScheme: normalizeRepScheme(repScheme),
         defaultWeightLabel: normalizeWeightLabel(defaultWeightLabel),
-        imageKey: "dumbbell"
+        imageKey: "dumbbell",
+        targetMuscle: exerciseMuscle
       }
     ]);
     setExerciseName("");
     setRepScheme("4x10");
     setDefaultWeightLabel("0");
+    setExerciseMuscle(null);
   };
 
   const handleSave = async () => {
@@ -139,7 +149,8 @@ export function PlansScreen() {
                 exerciseName: exerciseName.trim() || t("plans.defaultExercise"),
                 repScheme: normalizeRepScheme(repScheme),
                 defaultWeightLabel: normalizeWeightLabel(defaultWeightLabel),
-                imageKey: "dumbbell"
+                imageKey: "dumbbell",
+                targetMuscle: exerciseMuscle
               }
             ]
     });
@@ -150,6 +161,7 @@ export function PlansScreen() {
     setExerciseName("");
     setRepScheme("4x10");
     setDefaultWeightLabel("0");
+    setExerciseMuscle(null);
     setDraftExercises([]);
     setMessage("");
   };
@@ -204,6 +216,7 @@ export function PlansScreen() {
       setEditingTemplateId(null);
       setEditingTemplateMuscleGroup("");
       setEditingExerciseDrafts({});
+      setNewExerciseDrafts([]);
     }
 
     setTemplateExercisesById((current) => {
@@ -221,19 +234,13 @@ export function PlansScreen() {
 
   const handleToggleExerciseActive = async (templateId: string, exerciseId: string) => {
     await setTemplateExerciseActiveById(exerciseId, false);
-    const nextExercises = await reloadTemplateDetails(templateId);
+    await reloadTemplateDetails(templateId);
 
     setEditingExerciseDrafts((current) => {
       const next = { ...current };
       delete next[exerciseId];
       return next;
     });
-
-    if (nextExercises.length === 0) {
-      setEditingTemplateId(null);
-      setEditingTemplateMuscleGroup("");
-      setEditingExerciseDrafts({});
-    }
 
     setMessage(t("plans.exerciseDeactivated"));
   };
@@ -243,6 +250,11 @@ export function PlansScreen() {
     setExpandedTemplateId(item.id);
     setEditingTemplateId(item.id);
     setEditingTemplateMuscleGroup(item.muscleGroup);
+    setNewExerciseDrafts([]);
+    setNewExerciseName("");
+    setNewExerciseRepScheme("4x10");
+    setNewExerciseWeightLabel("0");
+    setNewExerciseMuscle(null);
     setEditingExerciseDrafts(
       Object.fromEntries(
         exercises.map((exercise) => [
@@ -250,7 +262,8 @@ export function PlansScreen() {
           {
             exerciseName: exercise.exerciseName,
             repScheme: exercise.repScheme,
-            defaultWeightLabel: normalizeWeightLabel(exercise.defaultWeightLabel)
+            defaultWeightLabel: normalizeWeightLabel(exercise.defaultWeightLabel),
+            targetMuscle: exercise.targetMuscle ?? null
           }
         ])
       )
@@ -262,6 +275,33 @@ export function PlansScreen() {
     setEditingTemplateId(null);
     setEditingTemplateMuscleGroup("");
     setEditingExerciseDrafts({});
+    setNewExerciseDrafts([]);
+    setNewExerciseName("");
+    setNewExerciseRepScheme("4x10");
+    setNewExerciseWeightLabel("0");
+    setNewExerciseMuscle(null);
+  };
+
+  const handleQueueNewExercise = () => {
+    if (!newExerciseName.trim() || !newExerciseMuscle) {
+      setMessage(t("plans.exerciseNameAndMuscleRequired"));
+      return;
+    }
+
+    setNewExerciseDrafts((current) => [
+      ...current,
+      {
+        exerciseName: newExerciseName.trim(),
+        repScheme: normalizeRepScheme(newExerciseRepScheme),
+        defaultWeightLabel: normalizeWeightLabel(newExerciseWeightLabel),
+        targetMuscle: newExerciseMuscle
+      }
+    ]);
+    setNewExerciseName("");
+    setNewExerciseRepScheme("4x10");
+    setNewExerciseWeightLabel("0");
+    setNewExerciseMuscle(null);
+    setMessage("");
   };
 
   const handleSaveTemplateEdit = async (item: WorkoutTemplate) => {
@@ -270,11 +310,16 @@ export function PlansScreen() {
     }
 
     const normalizedMuscleGroup = editingTemplateMuscleGroup.trim() || item.muscleGroup;
-    if (normalizedMuscleGroup !== item.muscleGroup) {
-      await updateTemplateInfo(item.id, item.name, normalizedMuscleGroup, item.assignedWeekdays);
-    }
 
     const exercises = templateExercisesById[item.id] ?? [];
+    const updatedExercises: Array<{
+      exerciseId: string;
+      exerciseName: string;
+      repScheme: string;
+      defaultWeightLabel: string;
+      imageKey: string;
+      targetMuscle: MuscleGroup | null;
+    }> = [];
     for (const exercise of exercises) {
       const draft = editingExerciseDrafts[exercise.id];
       if (!draft) {
@@ -285,24 +330,36 @@ export function PlansScreen() {
       const normalizedRepScheme = normalizeRepScheme(draft.repScheme);
       const normalizedWeightLabel = normalizeWeightLabel(draft.defaultWeightLabel);
       const normalizedCurrentWeightLabel = normalizeWeightLabel(exercise.defaultWeightLabel);
+      const normalizedTargetMuscle = draft.targetMuscle ?? null;
 
       const hasChanged =
         normalizedExerciseName !== exercise.exerciseName ||
         normalizedRepScheme !== exercise.repScheme ||
-        normalizedWeightLabel !== normalizedCurrentWeightLabel;
+        normalizedWeightLabel !== normalizedCurrentWeightLabel ||
+        normalizedTargetMuscle !== (exercise.targetMuscle ?? null);
 
       if (!hasChanged) {
         continue;
       }
 
-      await updateTemplateExerciseById({
+      updatedExercises.push({
         exerciseId: exercise.id,
         exerciseName: normalizedExerciseName,
         repScheme: normalizedRepScheme,
         defaultWeightLabel: normalizedWeightLabel,
-        imageKey: exercise.imageKey
+        imageKey: exercise.imageKey,
+        targetMuscle: normalizedTargetMuscle
       });
     }
+
+    await saveTemplateEdit({
+      templateId: item.id,
+      name: item.name,
+      muscleGroup: normalizedMuscleGroup,
+      assignedWeekdays: item.assignedWeekdays,
+      updatedExercises,
+      newExercises: newExerciseDrafts.map((exercise) => ({ ...exercise, imageKey: "dumbbell" }))
+    });
 
     await reloadTemplateDetails(item.id);
     handleCancelTemplateEdit();
@@ -367,6 +424,7 @@ export function PlansScreen() {
             <Card variant="muted" style={styles.exerciseDraftCard}>
               <Text style={[styles.miniTitle, { color: colors.text }]}>{t("plans.addExerciseToTemplate")}</Text>
               <Input placeholder={t("plans.exerciseName")} value={exerciseName} onChangeText={setExerciseName} />
+              <MuscleSelector value={exerciseMuscle} onChange={setExerciseMuscle} />
               <View style={styles.row}>
                 <Input placeholder={t("plans.repScheme")} value={repScheme} onChangeText={setRepScheme} containerStyle={styles.flex} />
                 <Input
@@ -391,6 +449,7 @@ export function PlansScreen() {
                     <Text style={{ color: colors.text, fontFamily: typography.body }}>{item.exerciseName}</Text>
                     <Text style={{ color: colors.textMuted }}>
                       {item.repScheme} - {item.defaultWeightLabel}
+                      {item.targetMuscle ? ` · ${t(`plans.muscles.${item.targetMuscle}`)}` : ""}
                     </Text>
                   </View>
                 ))}
@@ -515,86 +574,114 @@ export function PlansScreen() {
                 <View style={[styles.templateExercisesBlock, { borderColor: colors.border }]}>
                   {loadingTemplateId === item.id ? (
                     <Text style={{ color: colors.textMuted }}>{t("plans.loadingExercises")}</Text>
-                  ) : templateExercises.length === 0 ? (
-                    <Text style={{ color: colors.textMuted }}>{t("plans.noExercises")}</Text>
                   ) : (
-                    templateExercises.map((exercise) => {
-                      const exerciseDraft = editingExerciseDrafts[exercise.id];
-                      const isExerciseEditing = isEditing && Boolean(exerciseDraft);
+                    <>
+                      {templateExercises.length === 0 ? (
+                        <Text style={{ color: colors.textMuted }}>{t("plans.noExercises")}</Text>
+                      ) : templateExercises.map((exercise) => {
+                        const exerciseDraft = editingExerciseDrafts[exercise.id];
+                        const draft = exerciseDraft ?? {
+                          exerciseName: exercise.exerciseName,
+                          repScheme: exercise.repScheme,
+                          defaultWeightLabel: normalizeWeightLabel(exercise.defaultWeightLabel),
+                          targetMuscle: exercise.targetMuscle ?? null
+                        };
 
-                      return (
-                        <View key={exercise.id} style={[styles.exerciseRow, { borderColor: colors.border }]}>
-                          {isExerciseEditing ? (
-                            <View style={styles.exerciseEditWrap}>
-                              <Input
-                                value={exerciseDraft?.exerciseName ?? exercise.exerciseName}
-                                onChangeText={(value) =>
-                                  setEditingExerciseDrafts((current) => ({
+                        return (
+                          <View key={exercise.id} style={[styles.exerciseRow, { borderColor: colors.border }]}>
+                            {isEditing ? (
+                              <View style={styles.exerciseEditWrap}>
+                                <Input
+                                  value={draft.exerciseName}
+                                  onChangeText={(value) => setEditingExerciseDrafts((current) => ({
                                     ...current,
-                                    [exercise.id]: {
-                                      exerciseName: value,
-                                      repScheme: current[exercise.id]?.repScheme ?? exercise.repScheme,
-                                      defaultWeightLabel:
-                                        current[exercise.id]?.defaultWeightLabel ?? normalizeWeightLabel(exercise.defaultWeightLabel)
-                                    }
-                                  }))
-                                }
-                                placeholder={t("plans.exerciseName")}
-                              />
-                              <View style={styles.row}>
-                                <Input
-                                  value={exerciseDraft?.repScheme ?? exercise.repScheme}
-                                  onChangeText={(value) =>
-                                    setEditingExerciseDrafts((current) => ({
-                                      ...current,
-                                      [exercise.id]: {
-                                        exerciseName: current[exercise.id]?.exerciseName ?? exercise.exerciseName,
-                                        repScheme: value,
-                                        defaultWeightLabel:
-                                          current[exercise.id]?.defaultWeightLabel ?? normalizeWeightLabel(exercise.defaultWeightLabel)
-                                      }
-                                    }))
-                                  }
-                                  placeholder={t("plans.repScheme")}
-                                  containerStyle={styles.flex}
+                                    [exercise.id]: { ...draft, ...current[exercise.id], exerciseName: value }
+                                  }))}
+                                  placeholder={t("plans.exerciseName")}
                                 />
-                                <Input
-                                  value={exerciseDraft?.defaultWeightLabel ?? normalizeWeightLabel(exercise.defaultWeightLabel)}
-                                  onChangeText={(value) =>
-                                    setEditingExerciseDrafts((current) => ({
+                                <View style={styles.row}>
+                                  <Input
+                                    value={draft.repScheme}
+                                    onChangeText={(value) => setEditingExerciseDrafts((current) => ({
                                       ...current,
-                                      [exercise.id]: {
-                                        exerciseName: current[exercise.id]?.exerciseName ?? exercise.exerciseName,
-                                        repScheme: current[exercise.id]?.repScheme ?? exercise.repScheme,
-                                        defaultWeightLabel: value
-                                      }
-                                    }))
-                                  }
-                                  placeholder={t("plans.defaultWeightKg")}
-                                  containerStyle={styles.mediumInput}
+                                      [exercise.id]: { ...draft, ...current[exercise.id], repScheme: value }
+                                    }))}
+                                    placeholder={t("plans.repScheme")}
+                                    containerStyle={styles.flex}
+                                  />
+                                  <Input
+                                    value={draft.defaultWeightLabel}
+                                    onChangeText={(value) => setEditingExerciseDrafts((current) => ({
+                                      ...current,
+                                      [exercise.id]: { ...draft, ...current[exercise.id], defaultWeightLabel: value }
+                                    }))}
+                                    placeholder={t("plans.defaultWeightKg")}
+                                    containerStyle={styles.mediumInput}
+                                  />
+                                </View>
+                                <MuscleSelector
+                                  value={draft.targetMuscle}
+                                  onChange={(value) => setEditingExerciseDrafts((current) => ({
+                                    ...current,
+                                    [exercise.id]: { ...draft, ...current[exercise.id], targetMuscle: value }
+                                  }))}
                                 />
                               </View>
+                            ) : (
+                              <View style={styles.exerciseTextWrap}>
+                                <Text style={[styles.exerciseTitle, { color: colors.text }]}>{exercise.exerciseName}</Text>
+                                <Text style={{ color: colors.textMuted }}>
+                                  {exercise.repScheme} - {normalizeWeightLabel(exercise.defaultWeightLabel)}
+                                  {exercise.targetMuscle ? ` · ${t(`plans.muscles.${exercise.targetMuscle}`)}` : ""}
+                                </Text>
+                              </View>
+                            )}
+                            <View style={styles.exerciseActionWrap}>
+                              <Pressable
+                                onPress={() => void handleToggleExerciseActive(item.id, exercise.id)}
+                                style={[styles.iconDangerButton, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}
+                                hitSlop={8}
+                              >
+                                <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
+                              </Pressable>
                             </View>
-                          ) : (
-                            <View style={styles.exerciseTextWrap}>
-                              <Text style={[styles.exerciseTitle, { color: colors.text }]}>{exercise.exerciseName}</Text>
-                              <Text style={{ color: colors.textMuted }}>
-                                {exercise.repScheme} - {normalizeWeightLabel(exercise.defaultWeightLabel)}
-                              </Text>
-                            </View>
-                          )}
-                          <View style={styles.exerciseActionWrap}>
-                            <Pressable
-                              onPress={() => void handleToggleExerciseActive(item.id, exercise.id)}
-                              style={[styles.iconDangerButton, { borderColor: colors.border, backgroundColor: colors.surfaceAlt }]}
-                              hitSlop={8}
-                            >
-                              <MaterialCommunityIcons name="trash-can-outline" size={18} color={colors.danger} />
-                            </Pressable>
                           </View>
-                        </View>
-                      );
-                    })
+                        );
+                      })}
+
+                      {isEditing ? (
+                        <Card variant="muted" style={styles.newExerciseCard}>
+                          <Text style={[styles.miniTitle, { color: colors.text }]}>{t("plans.addExerciseToTemplate")}</Text>
+                          <Input placeholder={t("plans.exerciseName")} value={newExerciseName} onChangeText={setNewExerciseName} />
+                          <MuscleSelector value={newExerciseMuscle} onChange={setNewExerciseMuscle} allowUnselected={false} />
+                          <View style={styles.row}>
+                            <Input
+                              placeholder={t("plans.repScheme")}
+                              value={newExerciseRepScheme}
+                              onChangeText={setNewExerciseRepScheme}
+                              containerStyle={styles.flex}
+                            />
+                            <Input
+                              placeholder={t("plans.defaultWeightKg")}
+                              value={newExerciseWeightLabel}
+                              onChangeText={setNewExerciseWeightLabel}
+                              containerStyle={styles.mediumInput}
+                            />
+                          </View>
+                          {newExerciseDrafts.map((exercise, index) => (
+                            <Text key={`${exercise.exerciseName}-${index}`} style={{ color: colors.textMuted }}>
+                              + {exercise.exerciseName} · {t(`plans.muscles.${exercise.targetMuscle}`)}
+                            </Text>
+                          ))}
+                          <Button
+                            label={t("plans.addExerciseInline")}
+                            variant="outline"
+                            onPress={handleQueueNewExercise}
+                            leftIcon={<MaterialCommunityIcons name="plus" size={16} color={colors.text} />}
+                          />
+                        </Card>
+                      ) : null}
+                    </>
                   )}
                 </View>
               ) : null}
@@ -763,6 +850,9 @@ const styles = StyleSheet.create({
     gap: 2
   },
   exerciseEditWrap: {
+    gap: 8
+  },
+  newExerciseCard: {
     gap: 8
   },
   exerciseActionWrap: {

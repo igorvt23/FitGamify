@@ -10,6 +10,7 @@ import {
   ExerciseSetLog,
   ExerciseLibraryItem,
   FitnessGoal,
+  MuscleGroup,
   TemplateExercise,
   UserProfile,
   Weekday,
@@ -65,7 +66,11 @@ export async function initDatabase() {
       template_id TEXT,
       template_name TEXT,
       muscle_group TEXT,
-      notes TEXT
+      notes TEXT,
+      workout_type TEXT,
+      duration_minutes INTEGER,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      updated_at_iso TEXT
     );
     CREATE TABLE IF NOT EXISTS exercises (
       id TEXT PRIMARY KEY NOT NULL,
@@ -79,6 +84,7 @@ export async function initDatabase() {
       is_completed INTEGER NOT NULL DEFAULT 0,
       image_key TEXT NOT NULL,
       set_logs TEXT NOT NULL DEFAULT '[]',
+      target_muscle TEXT,
       FOREIGN KEY(session_id) REFERENCES workout_sessions(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS achievements (
@@ -129,6 +135,7 @@ export async function initDatabase() {
       default_weight_label TEXT NOT NULL DEFAULT '0',
       is_active INTEGER NOT NULL DEFAULT 1,
       image_key TEXT NOT NULL,
+      target_muscle TEXT,
       FOREIGN KEY(template_id) REFERENCES workout_templates(id) ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS app_settings (
@@ -364,9 +371,10 @@ export async function createWorkoutForDate(dateIso: string, templateId?: string 
   const templateExercises = template ? await getTemplateExercises(template.id) : [];
   const sessionId = cryptoRandomId();
   const sessionIndex = await getNextSessionIndexForDate(dateIso);
+  const updatedAtIso = new Date().toISOString();
 
   await db.runAsync(
-    "INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+    "INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes, workout_type, duration_minutes, is_active, updated_at_iso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
     sessionId,
     dateIso,
     sessionIndex,
@@ -374,7 +382,10 @@ export async function createWorkoutForDate(dateIso: string, templateId?: string 
     template?.id ?? null,
     template?.name ?? null,
     template?.muscleGroup ?? null,
-    ""
+    "",
+    template?.name ?? "Treino",
+    null,
+    updatedAtIso
   );
 
   const fallbackExercises: Array<Omit<Exercise, "id">> = [
@@ -423,6 +434,7 @@ export async function createWorkoutForDate(dateIso: string, templateId?: string 
         anxietyLevel: null,
         isCompleted: false,
         imageKey: item.imageKey,
+        targetMuscle: item.targetMuscle ?? null,
         setLogs: buildInitialSetLogs(item.repScheme)
       }))
     : fallbackExercises;
@@ -440,6 +452,7 @@ export async function createWorkoutForDate(dateIso: string, templateId?: string 
       anxietyLevel: entry.anxietyLevel,
       isCompleted: entry.isCompleted,
       imageKey: entry.imageKey,
+      targetMuscle: entry.targetMuscle ?? null,
       setLogs: entry.setLogs
     });
   }
@@ -459,6 +472,7 @@ export async function updateExerciseMetrics(exerciseId: string, weightKg: number
     isCompleted ? 1 : 0,
     exerciseId
   );
+  await touchWorkoutForExercise(exerciseId);
 }
 
 export async function saveExerciseExecution(
@@ -477,10 +491,14 @@ export async function saveExerciseExecution(
     name: string;
     sessionId: string;
     checkedInAtIso: string | null;
+    isActive: number;
   }>(
-    "SELECT e.planned_weight_kg as plannedWeightKg, e.name as name, e.session_id as sessionId, w.checked_in_at_iso as checkedInAtIso FROM exercises e INNER JOIN workout_sessions w ON w.id = e.session_id WHERE e.id = ? LIMIT 1",
+    "SELECT e.planned_weight_kg as plannedWeightKg, e.name as name, e.session_id as sessionId, w.checked_in_at_iso as checkedInAtIso, w.is_active as isActive FROM exercises e INNER JOIN workout_sessions w ON w.id = e.session_id WHERE e.id = ? LIMIT 1",
     exerciseId
   );
+  if (exercise?.isActive === 0) {
+    throw new Error("Treino inativo.");
+  }
   if (exercise?.checkedInAtIso) {
     throw new Error("Treino ja finalizado.");
   }
@@ -494,6 +512,7 @@ export async function saveExerciseExecution(
     JSON.stringify(normalizedSetLogs),
     exerciseId
   );
+  await touchWorkoutForExercise(exerciseId);
 
   if (exercise && params.weightKg > exercise.plannedWeightKg) {
     const session = await db.getFirstAsync<{ templateId: string | null }>(
@@ -517,29 +536,36 @@ export async function setWorkoutIntensity(sessionId: string, intensity: number |
   const normalized =
     intensity == null ? null : Math.max(0, Math.min(10, Math.round(Number(intensity) || 0)));
   await db.runAsync(
-    "UPDATE exercises SET anxiety_level = ? WHERE session_id = ? AND EXISTS (SELECT 1 FROM workout_sessions WHERE id = ? AND checked_in_at_iso IS NULL)",
+    "UPDATE exercises SET anxiety_level = ? WHERE session_id = ? AND EXISTS (SELECT 1 FROM workout_sessions WHERE id = ? AND checked_in_at_iso IS NULL AND is_active = 1)",
     normalized,
     sessionId,
     sessionId
   );
-}
-
-export async function checkInTodayWorkout(sessionId: string) {
   await db.runAsync(
-    "UPDATE workout_sessions SET checked_in_at_iso = ? WHERE id = ? AND checked_in_at_iso IS NULL",
+    "UPDATE workout_sessions SET updated_at_iso = ? WHERE id = ? AND checked_in_at_iso IS NULL AND is_active = 1",
     new Date().toISOString(),
     sessionId
   );
 }
 
-export async function getAllSessions(): Promise<WorkoutWithExercises[]> {
-  const sessions = await db.getAllAsync<WorkoutSession>(
-    "SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes FROM workout_sessions ORDER BY date_iso ASC, session_index ASC"
+export async function checkInTodayWorkout(sessionId: string) {
+  const checkedInAtIso = new Date().toISOString();
+  await db.runAsync(
+    "UPDATE workout_sessions SET checked_in_at_iso = ?, updated_at_iso = ? WHERE id = ? AND checked_in_at_iso IS NULL AND is_active = 1",
+    checkedInAtIso,
+    checkedInAtIso,
+    sessionId
+  );
+}
+
+export async function getAllSessions(includeInactive = false): Promise<WorkoutWithExercises[]> {
+  const sessions = await db.getAllAsync<Omit<WorkoutSession, "isActive"> & { isActive: number }>(
+    `SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes, workout_type as type, duration_minutes as durationMinutes, is_active as isActive, updated_at_iso as updatedAtIso FROM workout_sessions ${includeInactive ? "" : "WHERE is_active = 1"} ORDER BY date_iso ASC, session_index ASC`
   );
   const result: WorkoutWithExercises[] = [];
   for (const session of sessions) {
     const exercises = await getExercisesBySessionId(session.id);
-    result.push({ ...session, exercises });
+    result.push({ ...session, isActive: Boolean(session.isActive), exercises });
   }
   return result;
 }
@@ -671,7 +697,7 @@ export async function getTemplateExercises(templateId: string, includeInactive =
       isActiveRaw?: number;
     }
   >(
-    `SELECT id, template_id as templateId, exercise_name as exerciseName, rep_scheme as repScheme, default_weight_kg as defaultWeightKg, default_weight_label as defaultWeightLabel, image_key as imageKey, is_active as isActiveRaw FROM template_exercises WHERE template_id = ?${whereActiveClause} ORDER BY rowid ASC`,
+    `SELECT id, template_id as templateId, exercise_name as exerciseName, rep_scheme as repScheme, default_weight_kg as defaultWeightKg, default_weight_label as defaultWeightLabel, image_key as imageKey, target_muscle as targetMuscle, is_active as isActiveRaw FROM template_exercises WHERE template_id = ?${whereActiveClause} ORDER BY rowid ASC`,
     templateId
   );
   return rows.map((item) => ({
@@ -702,8 +728,8 @@ export async function createTemplate(name: string, muscleGroup: string, assigned
   return templateId;
 }
 
-export async function addExerciseToTemplate(templateId: string, exerciseName: string, repScheme: string, imageKey: string) {
-  await addExerciseToTemplateWithWeight(templateId, exerciseName, repScheme, "0", imageKey);
+export async function addExerciseToTemplate(templateId: string, exerciseName: string, repScheme: string, imageKey: string, targetMuscle: MuscleGroup | null = null) {
+  await addExerciseToTemplateWithWeight(templateId, exerciseName, repScheme, "0", imageKey, targetMuscle);
 }
 
 export async function addExerciseToTemplateWithWeight(
@@ -711,7 +737,8 @@ export async function addExerciseToTemplateWithWeight(
   exerciseName: string,
   repScheme: string,
   defaultWeightLabel: string,
-  imageKey: string
+  imageKey: string,
+  targetMuscle: MuscleGroup | null = null
 ) {
   await insertTemplateExerciseRow({
     id: cryptoRandomId(),
@@ -720,7 +747,8 @@ export async function addExerciseToTemplateWithWeight(
     repScheme,
     defaultWeightKg: parseWeightLabelToNumber(defaultWeightLabel),
     defaultWeightLabel,
-    imageKey
+    imageKey,
+    targetMuscle
   });
 }
 
@@ -750,6 +778,7 @@ export async function updateTemplateExercise(
     repScheme: string;
     defaultWeightLabel: string;
     imageKey: string;
+    targetMuscle: MuscleGroup | null;
   }
 ) {
   const columns = await getTemplateExercisesLegacyColumns();
@@ -757,13 +786,14 @@ export async function updateTemplateExercise(
   const normalizedDefaultWeightLabel = normalizeWeightLabel(params.defaultWeightLabel);
   const normalizedDefaultWeightKg = parseWeightLabelToNumber(normalizedDefaultWeightLabel);
   const { sets, reps } = extractLegacySetAndRepValues(normalizedRepScheme);
-  const assignments = ["exercise_name = ?", "rep_scheme = ?", "default_weight_kg = ?", "default_weight_label = ?", "image_key = ?"];
-  const values: Array<string | number> = [
+  const assignments = ["exercise_name = ?", "rep_scheme = ?", "default_weight_kg = ?", "default_weight_label = ?", "image_key = ?", "target_muscle = ?"];
+  const values: Array<string | number | null> = [
     params.exerciseName.trim(),
     normalizedRepScheme,
     normalizedDefaultWeightKg,
     normalizedDefaultWeightLabel,
-    params.imageKey
+    params.imageKey,
+    params.targetMuscle
   ];
 
   if (columns.hasSetColumn) {
@@ -836,7 +866,7 @@ export async function getTodayTemplate(): Promise<{ template: WorkoutTemplate | 
 
 export async function exportBackupPayload(ownerId = "local"): Promise<CloudBackupPayload> {
   const [workouts, achievements, profile, scheduleMode, workoutReminderSettings, templates, exerciseLibrary, weeklyTrainingPlans, waterReminderSettings, avatar, theme, language] = await Promise.all([
-    getAllSessions(),
+    getAllSessions(true),
     getAchievements(),
     getProfileOrNull(),
     getScheduleMode(),
@@ -905,7 +935,7 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
 
     for (const item of payload.workouts) {
       await db.runAsync(
-        "INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes, workout_type, duration_minutes, is_active, updated_at_iso) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         item.id,
         item.dateIso,
         item.sessionIndex ?? 0,
@@ -913,7 +943,11 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
         item.templateId ?? null,
         item.templateName ?? null,
         item.muscleGroup ?? null,
-        item.notes ?? ""
+        item.notes ?? "",
+        item.type ?? item.templateName ?? item.muscleGroup ?? "Treino",
+        item.durationMinutes ?? null,
+        item.isActive === false ? 0 : 1,
+        item.updatedAtIso ?? item.checkedInAtIso ?? `${item.dateIso}T00:00:00.000Z`
       );
       for (const exercise of item.exercises) {
         const normalizedRepScheme = normalizeRepScheme(exercise.repScheme ?? legacyRepSchemeFromExercise(exercise as unknown as LegacyExercise));
@@ -929,6 +963,7 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
           anxietyLevel: exercise.anxietyLevel ?? null,
           isCompleted: exercise.isCompleted,
           imageKey: exercise.imageKey,
+          targetMuscle: exercise.targetMuscle ?? null,
           setLogs: normalizedSetLogs
         });
       }
@@ -992,7 +1027,8 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
         defaultWeightKg: item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0,
         defaultWeightLabel: item.defaultWeightLabel ?? String(item.defaultWeightKg ?? legacyItem.defaultWeightKg ?? 0),
         imageKey: item.imageKey || "dumbbell",
-        isActive: legacyItem.isActive ?? true
+        isActive: legacyItem.isActive ?? true,
+        targetMuscle: item.targetMuscle ?? null
       });
     }
 
@@ -1012,28 +1048,28 @@ export async function importBackupPayload(payload: CloudBackupPayload, ownerId =
 }
 
 export async function getWorkoutsByDate(dateIso: string): Promise<WorkoutWithExercises[]> {
-  const sessions = await db.getAllAsync<WorkoutSession>(
-    "SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes FROM workout_sessions WHERE date_iso = ? ORDER BY session_index ASC",
+  const sessions = await db.getAllAsync<Omit<WorkoutSession, "isActive"> & { isActive: number }>(
+    "SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes, workout_type as type, duration_minutes as durationMinutes, is_active as isActive, updated_at_iso as updatedAtIso FROM workout_sessions WHERE date_iso = ? AND is_active = 1 ORDER BY session_index ASC",
     dateIso
   );
   const result: WorkoutWithExercises[] = [];
   for (const session of sessions) {
     const exercises = await getExercisesBySessionId(session.id);
-    result.push({ ...session, exercises });
+    result.push({ ...session, isActive: Boolean(session.isActive), exercises });
   }
   return result;
 }
 
 async function getWorkoutById(sessionId: string): Promise<WorkoutWithExercises | null> {
-  const session = await db.getFirstAsync<WorkoutSession>(
-    "SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes FROM workout_sessions WHERE id = ? LIMIT 1",
+  const session = await db.getFirstAsync<Omit<WorkoutSession, "isActive"> & { isActive: number }>(
+    "SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes, workout_type as type, duration_minutes as durationMinutes, is_active as isActive, updated_at_iso as updatedAtIso FROM workout_sessions WHERE id = ? LIMIT 1",
     sessionId
   );
   if (!session) {
     return null;
   }
   const exercises = await getExercisesBySessionId(session.id);
-  return { ...session, exercises };
+  return { ...session, isActive: Boolean(session.isActive), exercises };
 }
 
 async function getExercisesBySessionId(sessionId: string): Promise<Exercise[]> {
@@ -1043,7 +1079,7 @@ async function getExercisesBySessionId(sessionId: string): Promise<Exercise[]> {
       setLogsRaw: string;
     }
   >(
-    "SELECT id, name, rep_scheme as repScheme, planned_weight_kg as plannedWeightKg, weight_kg as weightKg, intensity, anxiety_level as anxietyLevel, is_completed as isCompleted, image_key as imageKey, set_logs as setLogsRaw FROM exercises WHERE session_id = ? ORDER BY rowid ASC",
+    "SELECT id, name, rep_scheme as repScheme, planned_weight_kg as plannedWeightKg, weight_kg as weightKg, intensity, anxiety_level as anxietyLevel, is_completed as isCompleted, image_key as imageKey, target_muscle as targetMuscle, set_logs as setLogsRaw FROM exercises WHERE session_id = ? ORDER BY rowid ASC",
     sessionId
   );
   return rows.map((entry) => ({
@@ -1204,6 +1240,10 @@ async function runMigration() {
   await addColumnIfMissing("workout_sessions", "template_id", "TEXT");
   await addColumnIfMissing("workout_sessions", "template_name", "TEXT");
   await addColumnIfMissing("workout_sessions", "muscle_group", "TEXT");
+  await addColumnIfMissing("workout_sessions", "workout_type", "TEXT");
+  await addColumnIfMissing("workout_sessions", "duration_minutes", "INTEGER");
+  await addColumnIfMissing("workout_sessions", "is_active", "INTEGER NOT NULL DEFAULT 1");
+  await addColumnIfMissing("workout_sessions", "updated_at_iso", "TEXT");
   await addColumnIfMissing("workout_sessions", "session_index", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("workout_templates", "order_index", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("workout_templates", "assigned_weekdays", "TEXT NOT NULL DEFAULT ''");
@@ -1212,16 +1252,21 @@ async function runMigration() {
   await addColumnIfMissing("template_exercises", "default_weight_kg", "REAL NOT NULL DEFAULT 0");
   await addColumnIfMissing("template_exercises", "default_weight_label", "TEXT NOT NULL DEFAULT '0'");
   await addColumnIfMissing("template_exercises", "is_active", "INTEGER NOT NULL DEFAULT 1");
+  await addColumnIfMissing("template_exercises", "target_muscle", "TEXT");
   await addColumnIfMissing("exercises", "rep_scheme", "TEXT NOT NULL DEFAULT '4x10'");
   await addColumnIfMissing("exercises", "planned_weight_kg", "REAL NOT NULL DEFAULT 0");
   await addColumnIfMissing("exercises", "is_completed", "INTEGER NOT NULL DEFAULT 0");
   await addColumnIfMissing("exercises", "set_logs", "TEXT NOT NULL DEFAULT '[]'");
   await addColumnIfMissing("exercises", "anxiety_level", "INTEGER");
+  await addColumnIfMissing("exercises", "target_muscle", "TEXT");
   await addColumnIfMissing("user_profile", "full_name", "TEXT");
   await addColumnIfMissing("user_profile", "age", "INTEGER");
   await addColumnIfMissing("user_profile", "height_cm", "REAL");
   await addColumnIfMissing("user_profile", "weight_kg", "REAL");
   await addColumnIfMissing("user_profile", "goal", "TEXT");
+
+  await db.runAsync("UPDATE workout_sessions SET workout_type = COALESCE(NULLIF(template_name, ''), NULLIF(muscle_group, ''), 'Treino') WHERE workout_type IS NULL OR TRIM(workout_type) = ''");
+  await db.runAsync("UPDATE workout_sessions SET updated_at_iso = COALESCE(checked_in_at_iso, date_iso || 'T00:00:00.000Z') WHERE updated_at_iso IS NULL OR updated_at_iso = ''");
 
   // Copy legacy sets/reps into rep_scheme if needed.
   await db.runAsync(
@@ -1266,9 +1311,17 @@ async function addColumnIfMissing(tableName: string, columnName: string, definit
 async function getLatestExerciseMetricsByName(name: string): Promise<{ weightKg: number; intensity: number } | null> {
   return (
     (await db.getFirstAsync<{ weightKg: number; intensity: number }>(
-      "SELECT e.weight_kg as weightKg, e.intensity as intensity FROM exercises e INNER JOIN workout_sessions w ON w.id = e.session_id WHERE e.name = ? ORDER BY w.date_iso DESC LIMIT 1",
+      "SELECT e.weight_kg as weightKg, e.intensity as intensity FROM exercises e INNER JOIN workout_sessions w ON w.id = e.session_id WHERE e.name = ? AND w.is_active = 1 ORDER BY w.date_iso DESC LIMIT 1",
       name
     )) ?? null
+  );
+}
+
+async function touchWorkoutForExercise(exerciseId: string) {
+  await db.runAsync(
+    "UPDATE workout_sessions SET updated_at_iso = ? WHERE id = (SELECT session_id FROM exercises WHERE id = ? LIMIT 1)",
+    new Date().toISOString(),
+    exerciseId
   );
 }
 
@@ -1309,7 +1362,11 @@ async function recreateWorkoutSessionsTableIfNeeded() {
       template_id TEXT,
       template_name TEXT,
       muscle_group TEXT,
-      notes TEXT
+      notes TEXT,
+      workout_type TEXT,
+      duration_minutes INTEGER,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      updated_at_iso TEXT
     );
     INSERT INTO workout_sessions (id, date_iso, session_index, checked_in_at_iso, template_id, template_name, muscle_group, notes)
     SELECT id, date_iso, 0, checked_in_at_iso, template_id, template_name, muscle_group, notes
@@ -1350,6 +1407,7 @@ type ExerciseInsertInput = {
   isCompleted: boolean;
   imageKey: string;
   setLogs: ExerciseSetLog[];
+  targetMuscle?: MuscleGroup | null;
 };
 
 type TemplateExerciseInsertInput = {
@@ -1361,6 +1419,7 @@ type TemplateExerciseInsertInput = {
   defaultWeightLabel?: string;
   imageKey: string;
   isActive?: boolean;
+  targetMuscle?: MuscleGroup | null;
 };
 
 async function insertWorkoutTemplateRow(input: WorkoutTemplateInsertInput) {
@@ -1415,7 +1474,8 @@ async function insertExerciseRow(input: ExerciseInsertInput) {
     "anxiety_level",
     "is_completed",
     "image_key",
-    "set_logs"
+    "set_logs",
+    "target_muscle"
   ];
   const values: Array<string | number | null> = [
     input.id,
@@ -1428,7 +1488,8 @@ async function insertExerciseRow(input: ExerciseInsertInput) {
     input.anxietyLevel,
     input.isCompleted ? 1 : 0,
     input.imageKey,
-    JSON.stringify(normalizedSetLogs)
+    JSON.stringify(normalizedSetLogs),
+    input.targetMuscle ?? null
   ];
 
   if (columns.hasSetColumn) {
@@ -1460,8 +1521,8 @@ async function insertTemplateExerciseRow(input: TemplateExerciseInsertInput) {
   const normalizedIsActive = input.isActive ?? true;
   const { sets, reps } = extractLegacySetAndRepValues(normalizedRepScheme);
 
-  const columnNames = ["id", "template_id", "exercise_name", "rep_scheme", "default_weight_kg", "default_weight_label", "is_active", "image_key"];
-  const values: Array<string | number> = [
+  const columnNames = ["id", "template_id", "exercise_name", "rep_scheme", "default_weight_kg", "default_weight_label", "is_active", "image_key", "target_muscle"];
+  const values: Array<string | number | null> = [
     input.id,
     input.templateId,
     input.exerciseName.trim(),
@@ -1469,7 +1530,8 @@ async function insertTemplateExerciseRow(input: TemplateExerciseInsertInput) {
     normalizedDefaultWeightKg,
     normalizedDefaultWeightLabel,
     normalizedIsActive ? 1 : 0,
-    input.imageKey || "dumbbell"
+    input.imageKey || "dumbbell",
+    input.targetMuscle ?? null
   ];
 
   if (columns.hasSetColumn) {

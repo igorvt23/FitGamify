@@ -33,7 +33,7 @@ As regras do app (check-in, sequência, conquistas, níveis do mascote, backup e
 
 ## Requisitos
 
-- Node.js 20 ou 22 LTS (evite Node 24 no Expo CLI)
+- Node.js 24 LTS (validado para o app Expo e as Functions da Vercel)
 - npm 10+
 - App Expo Go no celular (Android ou iPhone)
 

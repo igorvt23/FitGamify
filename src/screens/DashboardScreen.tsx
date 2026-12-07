@@ -19,6 +19,8 @@ import {
 } from "../core/offensiveLevels";
 import { AnnualMonkeyAvatar } from "../components/AnnualMonkeyAvatar";
 import { getAnnualMascotEvolution } from "../core/annualMascot";
+import { countMuscleSessionsForDate } from "../core/muscleTraining";
+import { MuscleTrainingMap } from "../components/MuscleTrainingMap";
 
 export function DashboardScreen() {
   const { t } = useI18n();
@@ -28,6 +30,11 @@ export function DashboardScreen() {
   const [contentWidth, setContentWidth] = useState(0);
 
   const recordedSessions = useMemo(() => sessions.filter(hasRecordedData), [sessions]);
+  const todayDateIso = localDateIso(new Date());
+  const todayMuscleCounts = useMemo(
+    () => countMuscleSessionsForDate(sessions, todayDateIso),
+    [sessions, todayDateIso]
+  );
   const mascotEvolution = useMemo(() => getAnnualMascotEvolution(sessions, profile?.goal), [profile?.goal, sessions]);
   const mascotProgress = mascotEvolution.trainingDays;
   const calendarBaseDate = useMemo(() => new Date(), []);
@@ -181,6 +188,8 @@ export function DashboardScreen() {
 
       </ResponsivePanel>
       </ResponsiveGrid>
+
+      <MuscleTrainingMap counts={todayMuscleCounts} />
 
       <Card>
         <View style={styles.rowBetween}>

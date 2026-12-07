@@ -11,6 +11,7 @@
   },
   "include": [
     "src",
+    "api",
     "index.ts",
     "__tests__"
   ]

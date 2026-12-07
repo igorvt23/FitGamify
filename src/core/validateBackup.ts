@@ -3,6 +3,7 @@ import { validateWeeklyPlans } from "./weeklyTraining";
 import { AVATARS } from "./community";
 import { validateWaterReminder } from "./hydration";
 import type { WaterReminderSettings } from "./hydration";
+import { isMuscleGroup } from "./muscleTraining";
 
 function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -10,6 +11,7 @@ function record(value: unknown): value is Record<string, unknown> {
 const text = (value: unknown) => typeof value === "string";
 const finite = (value: unknown) => typeof value === "number" && Number.isFinite(value);
 const optionalNumber = (value: unknown) => value == null || finite(value);
+const optionalMuscle = (value: unknown) => value == null || isMuscleGroup(value);
 
 /** Valida dados externos antes de qualquer DELETE; regras de cálculo continuam no banco atual. */
 export function validateBackupPayload(value: unknown): asserts value is CloudBackupPayload {
@@ -34,13 +36,20 @@ export function validateBackupPayload(value: unknown): asserts value is CloudBac
   const exerciseIds = new Set<string>();
   for (const entry of rows("workouts")) {
     const workout = entry as Record<string, unknown>;
-    if (!text(workout.dateIso) || !Array.isArray(workout.exercises)) { fail(); }
+    const invalidType = workout.type != null && (!text(workout.type) || (workout.type as string).length > 100);
+    const invalidDuration = workout.durationMinutes != null && (!Number.isInteger(workout.durationMinutes) || (workout.durationMinutes as number) < 1 || (workout.durationMinutes as number) > 1440);
+    const invalidUpdatedAt = workout.updatedAtIso != null && (!text(workout.updatedAtIso) || !Number.isFinite(Date.parse(workout.updatedAtIso as string)));
+    if (!text(workout.dateIso) || !Array.isArray(workout.exercises) ||
+        invalidType || invalidDuration ||
+        (workout.isActive != null && typeof workout.isActive !== "boolean") ||
+        invalidUpdatedAt) { fail(); }
     for (const entryExercise of workout.exercises as unknown[]) {
       if (!record(entryExercise) || !text(entryExercise.id) || !entryExercise.id || exerciseIds.has(entryExercise.id as string)) { fail(); }
       const exercise = entryExercise as Record<string, unknown>;
       exerciseIds.add(exercise.id as string);
       if (!text(exercise.name) || !text(exercise.imageKey) || !finite(exercise.weightKg) || !finite(exercise.intensity) ||
-          !optionalNumber(exercise.plannedWeightKg) || !optionalNumber(exercise.anxietyLevel) || typeof exercise.isCompleted !== "boolean") { fail(); }
+          !optionalNumber(exercise.plannedWeightKg) || !optionalNumber(exercise.anxietyLevel) ||
+          !optionalMuscle(exercise.targetMuscle) || typeof exercise.isCompleted !== "boolean") { fail(); }
       if (exercise.setLogs != null && (!Array.isArray(exercise.setLogs) || exercise.setLogs.some((set) =>
         !record(set) || !finite(set.targetReps) || !optionalNumber(set.actualReps) ||
         (set.difficulty != null && !["easy", "medium", "hard"].includes(set.difficulty as string))))) { fail(); }
@@ -54,7 +63,8 @@ export function validateBackupPayload(value: unknown): asserts value is CloudBac
   const templateIds = new Set(rows("templates").map((item) => (item as Record<string, unknown>).id));
   for (const entry of rows("templateExercises")) {
     const item = entry as Record<string, unknown>;
-    if (!templateIds.has(item.templateId) || !text(item.exerciseName) || !optionalNumber(item.defaultWeightKg)) { fail(); }
+    if (!templateIds.has(item.templateId) || !text(item.exerciseName) || !optionalNumber(item.defaultWeightKg) ||
+        !optionalMuscle(item.targetMuscle)) { fail(); }
   }
   for (const entry of rows("achievements")) {
     const item = entry as Record<string, unknown>;

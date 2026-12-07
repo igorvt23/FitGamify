@@ -41,8 +41,20 @@ Implementação: `getSuggestedTemplatesForDate` em `src/db/database.ts`.
 - Ao criar uma sessão a partir de um modelo, os exercícios do modelo são copiados para a sessão.
 - Sem modelo, a sessão é criada com exercícios padrão (Agachamento, Supino, Remada).
 - O usuário registra por exercício: peso, intensidade, séries executadas e se concluiu.
+- Cada exercício do modelo pode ter um músculo alvo primário. Ao criar a sessão, esse alvo é copiado para o histórico; editar o modelo só afeta sessões futuras.
+- O mapa muscular do Dashboard considera o dia local selecionado pela aplicação. Uma sessão conta para cada músculo no máximo uma vez, quando o exercício é concluído ou a sessão recebe check-in. O preenchimento aumenta com até três sessões no mesmo dia.
+- Sessões antigas sem alvo por exercício usam o texto do grupo muscular do modelo como aproximação quando ele corresponde a grupos conhecidos; grupos personalizados sem correspondência não pintam o mapa.
+- A migração adiciona colunas opcionais no SQLite. Backups antigos sem músculo continuam válidos e são restaurados com alvos vazios.
 
-### 2.4 Renovação de treino 🧪
+### 2.4 Mapa muscular diário
+- A tela Planos permite adicionar exercício ao editar um modelo e definir o músculo alvo de cada exercício.
+- O Dashboard mostra vistas frontal e traseira. Uma nova sessão concluída com o mesmo músculo aumenta a opacidade; após três sessões, a intensidade visual atinge o máximo.
+- Músculos suportados: peito, costas, ombros, bíceps, tríceps, antebraços, abdômen, glúteos, quadríceps, posterior de coxa e panturrilhas.
+- Durante o treino, exercícios concluídos já aparecem no mapa antes do check-in final. Ao finalizar, os demais alvos do treino entram no mesmo registro sem duplicar a sessão.
+
+Implementação: `src/core/muscleTraining.ts`, `src/components/MuscleTrainingMap.tsx` e `src/db/database.ts`.
+
+### 2.5 Renovação de treino 🧪
 - Um modelo **ativo** deve ser renovado a cada **3 meses** contados da criação (`TEMPLATE_REFRESH_INTERVAL_MONTHS`).
 - O prazo preserva o dia do mês; se o mês final não tiver esse dia (ex.: 31/01 + 3 meses), usa o último dia do mês (30/04).
 - Modelos inativos ou com data inválida nunca são cobrados.
