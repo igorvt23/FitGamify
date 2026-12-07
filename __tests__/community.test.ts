@@ -13,6 +13,15 @@ describe("community XP", () => {
   it("evolves the selected monkey at 7 and 14 unique training days", () => {
     expect([0, 6, 7, 13, 14, 90].map(avatarStage)).toEqual([0, 0, 1, 1, 2, 2]);
   });
+  it("keeps accumulated training days across years and rest periods", () => {
+    const sessions = [
+      ...[1, 3, 5, 7, 9, 11].map((day) => workout(`2025-12-${String(day).padStart(2, "0")}T12:00:00Z`)),
+      workout("2026-01-15T12:00:00Z"),
+      workout("2026-01-15T14:00:00Z"),
+      workout(null), workout("invalid"), workout("2027-01-01T12:00:00Z")
+    ];
+    expect(completedXpDays(sessions, now).size).toBe(7);
+  });
   it("bundles eight transparent, three-cell avatar variants", () => {
     expect(AVATARS).toHaveLength(8);
     for (const avatar of AVATARS) {

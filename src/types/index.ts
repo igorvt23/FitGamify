@@ -94,6 +94,10 @@ export type WorkoutSession = {
   templateName: string | null;
   muscleGroup: string | null;
   notes: string | null;
+  type?: string | null;
+  durationMinutes?: number | null;
+  isActive?: boolean;
+  updatedAtIso?: string;
 };
 
 export type AchievementCode =

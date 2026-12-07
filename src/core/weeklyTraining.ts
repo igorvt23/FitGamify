@@ -66,6 +66,7 @@ export function weeklyTrainingProgress(plan: WeeklyTrainingChoice, sessions: Wor
   const week = weekStartDate(date);
   const days = new Map<string, number>();
   for (const session of sessions) {
+    if (session.isActive === false) continue;
     const checkIn = new Date(session.checkedInAtIso ?? "");
     if (!Number.isFinite(checkIn.getTime()) || checkIn > date || weekStartDate(checkIn) !== week) continue;
     // Chosen weekdays guide the routine; swapping a workout day still fulfills the weekly count.
@@ -88,6 +89,7 @@ export function weeklyOffensive(plans: WeeklyTrainingPlan[], sessions: WorkoutWi
   if (!ordered.length) return { days: 0, completedWeeks: 0 };
   const weeklyDays = new Map<string, Set<string>>();
   for (const session of sessions) {
+    if (session.isActive === false) continue;
     const date = new Date(session.checkedInAtIso ?? "");
     if (!Number.isFinite(date.getTime()) || date > now) continue;
     const week = weekStartDate(date);

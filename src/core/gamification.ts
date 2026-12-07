@@ -14,7 +14,7 @@ export function resolveNewAchievements(params: {
   t: (key: string) => string;
 }): Achievement[] {
   const { completedSessions, currentStreak, unlockedCodes, t } = params;
-  const totalCompleted = completedSessions.filter((item) => Boolean(item.checkedInAtIso)).length;
+  const totalCompleted = completedSessions.filter((item) => item.isActive !== false && Boolean(item.checkedInAtIso)).length;
 
   const templates: AchievementTemplate[] = [
     {

@@ -11,6 +11,7 @@ export const dayBucket = (date = new Date()) => Math.floor(date.getTime() / 8640
 export function completedXpDays(sessions: WorkoutWithExercises[], now = new Date()) {
   const days = new Set<number>();
   for (const session of sessions) {
+    if (session.isActive === false) continue;
     const time = Date.parse(session.checkedInAtIso ?? "");
     if (Number.isFinite(time) && time <= now.getTime()) days.add(Math.floor(time / 86400000));
   }
@@ -21,6 +22,7 @@ export function latestXpCheckIn(sessions: WorkoutWithExercises[], now = new Date
   let latestTime = -1;
   let latest: string | undefined;
   for (const session of sessions) {
+    if (session.isActive === false) continue;
     const time = Date.parse(session.checkedInAtIso ?? "");
     if (time <= now.getTime() && time > latestTime && Math.floor(time / 86400000) === dayBucket(now)) {
       latestTime = time; latest = session.checkedInAtIso!;

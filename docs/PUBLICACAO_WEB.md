@@ -1,8 +1,10 @@
 # Publicação web manual
 
-Estado: Authentication/Firestore já estão na nuvem no projeto `fitgamify-d83c5`. Interface roda em localhost; o console Hosting ainda exibe o início da configuração. Não há publicação web concluída.
+Estado: Authentication/Firestore estão no projeto `fitgamify-d83c5`. A interface e a Function JARVIS estão publicadas em `https://fitgamify.vercel.app/`. Firebase Hosting continua sem publicação configurada.
 
-Conforme AGENTS, produção/servidor são alterados manualmente pelo proprietário. Nenhum deploy ou arquivo de servidor foi aplicado automaticamente. `192.168.99.2`, `configuration.php` e `web.config` permanecem intocados.
+Em 2026-12-04, a produção foi publicada com a Function `api/jarvis/[...path].ts`. O fallback da SPA foi ajustado para não capturar caminhos `/api/`. Smoke test sem token respondeu `401` em JSON, confirmando o roteamento e a validação inicial do Bearer. Uma leitura autenticada do Firestore ainda precisa ser confirmada pelo conector Muse. `192.168.99.2`, `configuration.php` e `web.config` permanecem intocados.
+
+Configuração, segurança, endpoints e validação da API: [INTEGRACAO_JARVIS.md](../INTEGRACAO_JARVIS.md).
 
 ## Fluxo e impacto
 

@@ -1,8 +1,13 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "rewrites": [
-    { "source": "/(.*)", "destination": "/index.html" }
+    { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
+  "functions": {
+    "api/jarvis/[...path].ts": {
+      "regions": ["gru1"]
+    }
+  },
   "headers": [
     {
       "source": "/(.*)",

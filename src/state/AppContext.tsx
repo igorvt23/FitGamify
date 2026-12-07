@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, useColorScheme } from "react-native";
 
+import { mergeWorkoutBackups } from "../core/mergeBackup";
 import { resolveNewAchievements } from "../core/gamification";
 import { calculateUpdatedStreak, reconcileStreakAfterMissedDay } from "../core/streak";
 import { normalizeFitnessGoal } from "../core/fitnessGoal";
@@ -250,12 +251,15 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const syncAttemptInFlightRef = useRef(false);
   const syncFailureLoggedRef = useRef(false);
   const syncMarkerWritesRef = useRef<Promise<void>>(Promise.resolve());
+  const remoteBackupPullInFlightRef = useRef(false);
+  const remoteBackupPullFailureLoggedRef = useRef(false);
   const retryDelayRef = useRef(5000);
-  const queueSyncAttemptRef = useRef<(delayMs?: number) => void>(() => undefined);
+  const queueSyncAttemptRef = useRef<(delayMs?: number, reconcileRemote?: boolean) => void>(() => undefined);
+  const remoteBackupPullRef = useRef<(userId: string) => Promise<void>>(async () => undefined);
   authUserRef.current = authUser;
 
   const runCloudSyncAttempt = useCallback(async (userId: string): Promise<"clean" | "pending" | "failed" | "busy"> => {
-    if (syncAttemptInFlightRef.current) return "busy";
+    if (syncAttemptInFlightRef.current || remoteBackupPullInFlightRef.current) return "busy";
     if (restoringBackupRef.current) return "pending";
     syncAttemptInFlightRef.current = true;
     try {
@@ -286,7 +290,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
-  const queueCloudSyncAttempt = useCallback((delayMs = 0) => {
+  const queueCloudSyncAttempt = useCallback((delayMs = 0, reconcileRemote = false) => {
     if (syncTimer.current) clearTimeout(syncTimer.current);
     syncTimer.current = setTimeout(() => {
       syncTimer.current = null;
@@ -294,15 +298,19 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!userId) return;
       void runCloudSyncAttempt(userId).then((result) => {
         if (result === "clean") {
-          retryDelayRef.current = 5000;
+          if (reconcileRemote) {
+            void remoteBackupPullRef.current(userId);
+          } else {
+            retryDelayRef.current = 5000;
+          }
         } else if (result === "pending") {
-          queueSyncAttemptRef.current(1000);
+          queueSyncAttemptRef.current(1000, reconcileRemote);
         } else if (result === "busy") {
-          queueSyncAttemptRef.current(500);
+          queueSyncAttemptRef.current(500, reconcileRemote);
         } else {
           const delay = retryDelayRef.current;
           retryDelayRef.current = Math.min(delay * 2, 300_000);
-          queueSyncAttemptRef.current(delay);
+          queueSyncAttemptRef.current(delay, reconcileRemote);
         }
       });
     }, delayMs);
@@ -444,6 +452,74 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (resolvedLanguage) setLanguageValue(resolvedLanguage);
   }, []);
 
+  const pullRemoteWorkouts = useCallback(async (userId: string) => {
+    if (remoteBackupPullInFlightRef.current || restoringBackupRef.current) return;
+    remoteBackupPullInFlightRef.current = true;
+    try {
+      await syncMarkerWritesRef.current.catch(() => undefined);
+      if (authUserRef.current?.id !== userId) return;
+      if (await getCloudSyncPendingToken(userId)) {
+        setSyncStatus("pending");
+        queueSyncAttemptRef.current(0, true);
+        return;
+      }
+
+      setSyncStatus("syncing");
+      const remoteBackup = await pullBackup(userId);
+      if (!remoteBackup) {
+        retryDelayRef.current = 5000;
+        remoteBackupPullFailureLoggedRef.current = false;
+        if (authUserRef.current?.id === userId) setSyncStatus("synced");
+        return;
+      }
+
+      const localBackup = await exportBackupPayload(userId);
+      const mergedBackup = mergeWorkoutBackups(localBackup, remoteBackup);
+      const localWorkoutsById = new Map(localBackup.workouts.map((workout) => [workout.id, workout]));
+      const workoutsChanged = mergedBackup.workouts.some((workout) => {
+        const localWorkout = localWorkoutsById.get(workout.id);
+        return !localWorkout || JSON.stringify(localWorkout) !== JSON.stringify(workout);
+      });
+      if (!workoutsChanged) {
+        retryDelayRef.current = 5000;
+        remoteBackupPullFailureLoggedRef.current = false;
+        if (authUserRef.current?.id === userId) setSyncStatus("synced");
+        return;
+      }
+
+      await syncMarkerWritesRef.current.catch(() => undefined);
+      if (await getCloudSyncPendingToken(userId)) {
+        setSyncStatus("pending");
+        queueSyncAttemptRef.current(0, true);
+        return;
+      }
+      if (authUserRef.current?.id !== userId) return;
+
+      // Merge by workout ID before importing so API records and local-only sessions both survive.
+      await importBackupPayload(mergedBackup, userId);
+      await refreshAll();
+      setCloudDataRevision((current) => current + 1);
+      retryDelayRef.current = 5000;
+      remoteBackupPullFailureLoggedRef.current = false;
+      if (authUserRef.current?.id === userId) setSyncStatus("synced");
+    } catch (error) {
+      if (!remoteBackupPullFailureLoggedRef.current) {
+        const message = error instanceof Error ? error.message : "Falha ao atualizar treinos da nuvem.";
+        await logError("auto-pull", message).catch(() => undefined);
+        remoteBackupPullFailureLoggedRef.current = true;
+      }
+      if (authUserRef.current?.id === userId) {
+        setSyncStatus("pending");
+        const delay = retryDelayRef.current;
+        retryDelayRef.current = Math.min(delay * 2, 300_000);
+        queueSyncAttemptRef.current(delay, true);
+      }
+    } finally {
+      remoteBackupPullInFlightRef.current = false;
+    }
+  }, [refreshAll]);
+  remoteBackupPullRef.current = pullRemoteWorkouts;
+
   const bootstrap = useCallback(async () => {
     setLoading(true);
     try {
@@ -473,10 +549,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     const appStateSubscription = AppState.addEventListener("change", (nextState) => {
       if (nextState === "active") {
         void refreshIfDayChanged();
-        queueSyncAttemptRef.current(0);
+        queueSyncAttemptRef.current(0, true);
       }
     });
-    const handleOnline = () => queueSyncAttemptRef.current(0);
+    const handleOnline = () => queueSyncAttemptRef.current(0, true);
     if (Platform.OS === "web" && typeof window !== "undefined") {
       window.addEventListener("online", handleOnline);
     }
@@ -507,7 +583,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       if (!active) return;
       if (token) {
         setSyncStatus("pending");
-        queueSyncAttemptRef.current(0);
+        queueSyncAttemptRef.current(0, true);
         return;
       }
       if (!(await isCloudSyncInitialized(activeUserId))) {
@@ -515,11 +591,14 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
         await markCloudSyncInitialized(activeUserId);
         if (active) {
           setSyncStatus("pending");
-          queueSyncAttemptRef.current(0);
+          queueSyncAttemptRef.current(0, true);
         }
         return;
       }
-      if (active) setSyncStatus("synced");
+      if (active) {
+        setSyncStatus("synced");
+        queueSyncAttemptRef.current(0, true);
+      }
     })().catch((error) => {
       const message = error instanceof Error ? error.message : "Falha ao consultar sincronização pendente.";
       void logError("sync-status", message).catch(() => undefined);

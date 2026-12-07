@@ -7,7 +7,7 @@
 - App registrado: FitGamify Expo, usando o Firebase JavaScript SDK 12 para web e Expo Go.
 - Authentication: somente e-mail/senha ativado.
 - Cloud Firestore: edição Standard, banco `(default)`, região `southamerica-east1` (São Paulo).
-- Analytics, Gemini, SMS, Storage, Functions e backups gerenciados pagos não são necessários para este fluxo.
+- Analytics, Gemini, SMS, Storage, Firebase Functions e backups gerenciados pagos não são necessários para a sincronização do app. A integração JARVIS usa uma Vercel Function separada.
 - Contas e backups do Supabase não são migrados. Treinos no SQLite local são preservados. `supabase.sql` é um script legado sem uso pelo app atual.
 
 ## Configuração local
@@ -35,6 +35,12 @@ As regras publicadas no console correspondem a `firestore.rules`:
 - Apenas `request.auth.uid == uid` pode ler ou gravar. Os demais caminhos permanecem negados.
 - O serviço local também confere o UID antes de consultar o banco. A proteção efetiva entre usuários fica nas regras do Firestore.
 - O snapshot privado inclui treinos, perfil, modelos, conquistas, meta semanal, avatar e preferências de lembretes, tema e idioma. Foto de perfil, erros locais e dados sociais não entram no backup.
+
+## API JARVIS na Vercel
+
+A API server-side usa `firebase-admin` para ler e atualizar o snapshot `user_backups/{JARVIS_OWNER_UID}`. O Admin SDK ignora as regras do Firestore; por isso o handler fixa o projeto `fitgamify-d83c5`, exige `JARVIS_OWNER_UID` no servidor e não aceita UID em requests. A service account deve ser dedicada, ter somente `roles/datastore.user` e ficar em `FIREBASE_SERVICE_ACCOUNT_JSON` nos secrets da Vercel. A credencial nunca pode entrar no bundle Expo ou no repositório.
+
+Todas as rotas também exigem `JARVIS_API_TOKEN`. O token é independente da senha Firebase. O PATCH pode inativar, nunca reativar; não há DELETE. As alterações são mescladas transacionalmente com o snapshot para que sincronizações antigas do app não restaurem um treino inativo. Detalhes, payloads e curl em [INTEGRACAO_JARVIS.md](../INTEGRACAO_JARVIS.md).
 
 O backup usa até oito documentos de 512 KiB, total de 4 MiB de JSON ASCII. A codificação conserva acentos e emojis. O teto limita o tamanho da transação e não é o limite total de armazenamento do plano. Excesso gera erro, sem excluir dados locais.
 

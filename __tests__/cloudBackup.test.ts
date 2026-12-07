@@ -46,7 +46,13 @@ describe("Firebase cloud backup", () => {
 
   it("writes parts and manifest atomically and removes stale parts", async () => {
     const transaction = mockTransaction();
-    transaction.get.mockResolvedValue(snapshot({ format: 1, chunkCount: 3 }));
+    const previousChunks = splitBackup({
+      ...payload,
+      exerciseLibrary: [{ id: "old", name: "x".repeat(1024 * 1024), imageKey: "dumbbell", createdAtIso: "2026-01-01T00:00:00.000Z" }]
+    });
+    expect(previousChunks).toHaveLength(3);
+    transaction.get.mockResolvedValueOnce(snapshot({ format: 1, chunkCount: previousChunks.length }));
+    previousChunks.forEach((content) => transaction.get.mockResolvedValueOnce(snapshot({ content })));
     await pushBackup("user-1", payload);
     expect(transaction.set).toHaveBeenCalledWith("database/user_backups/user-1/chunks/0", { content: splitBackup(payload)[0] });
     expect(transaction.set).toHaveBeenCalledWith("database/user_backups/user-1", expect.objectContaining({ format: 1, chunkCount: 1 }));

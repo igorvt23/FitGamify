@@ -36,7 +36,13 @@ export function validateBackupPayload(value: unknown): asserts value is CloudBac
   const exerciseIds = new Set<string>();
   for (const entry of rows("workouts")) {
     const workout = entry as Record<string, unknown>;
-    if (!text(workout.dateIso) || !Array.isArray(workout.exercises)) { fail(); }
+    const invalidType = workout.type != null && (!text(workout.type) || (workout.type as string).length > 100);
+    const invalidDuration = workout.durationMinutes != null && (!Number.isInteger(workout.durationMinutes) || (workout.durationMinutes as number) < 1 || (workout.durationMinutes as number) > 1440);
+    const invalidUpdatedAt = workout.updatedAtIso != null && (!text(workout.updatedAtIso) || !Number.isFinite(Date.parse(workout.updatedAtIso as string)));
+    if (!text(workout.dateIso) || !Array.isArray(workout.exercises) ||
+        invalidType || invalidDuration ||
+        (workout.isActive != null && typeof workout.isActive !== "boolean") ||
+        invalidUpdatedAt) { fail(); }
     for (const entryExercise of workout.exercises as unknown[]) {
       if (!record(entryExercise) || !text(entryExercise.id) || !entryExercise.id || exerciseIds.has(entryExercise.id as string)) { fail(); }
       const exercise = entryExercise as Record<string, unknown>;
