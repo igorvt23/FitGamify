@@ -16,7 +16,9 @@ import { Input } from "../components/ui/Input";
 import { TEMPLATE_REFRESH_INTERVAL_MONTHS, getTemplatesNeedingRefresh } from "../core/templateRefresh";
 import { ArcadeScene } from "../components/ArcadeScene";
 import { CommunitySummary } from "../components/CommunitySummary";
-import { UpcomingWorkoutsCard } from "../components/UpcomingWorkoutsCard";
+import { UpcomingWorkoutsCard, localTodayIso } from "../components/UpcomingWorkoutsCard";
+import { ConfirmDialog } from "../components/ui/ConfirmDialog";
+import { getUpcomingWorkouts } from "../core/upcomingWorkouts";
 
 const DIFFICULTIES: DifficultyLevel[] = ["easy", "medium", "hard"];
 const MAX_REPS = 200;
@@ -33,8 +35,12 @@ export function WorkoutScreen() {
     saveExercise,
     doCheckIn,
     templates,
-    fetchTemplateExercises
+    fetchTemplateExercises,
+    sessions,
+    moveWorkoutToDate
   } = useAppContext();
+  const todayIso = localTodayIso();
+  const hasUpcomingWorkouts = useMemo(() => getUpcomingWorkouts(sessions, todayIso).length > 0, [sessions, todayIso]);
 
   const [selectedWorkoutId, setSelectedWorkoutId] = useState<string | null>(null);
   const [showWorkoutToggle, setShowWorkoutToggle] = useState(false);
@@ -155,8 +161,6 @@ export function WorkoutScreen() {
         </Card>
       ) : null}
 
-      <UpcomingWorkoutsCard />
-
       {todayWorkouts.length === 0 ? (
         <ResponsiveGrid>
         <ResponsivePanel>
@@ -176,7 +180,10 @@ export function WorkoutScreen() {
         </Card>
         </ResponsivePanel>
         <ResponsivePanel>
-
+          {hasUpcomingWorkouts ? (
+            <UpcomingWorkoutsCard allowStartToday expandable subtitle={t("workout.upcomingPickHint")} />
+          ) : (
+          <>
           <Pressable accessibilityRole="button" accessibilityState={{ expanded: showPlansList }} onPress={() => setShowPlansList((current) => !current)} style={styles.sectionHeadButton}>
             <Animated.View style={{ transform: [{ rotate: plansIconRotate }] }}>
               <MaterialCommunityIcons name="play-outline" size={16} color={colors.primary} />
@@ -256,6 +263,8 @@ export function WorkoutScreen() {
               })}
             </View>
           )}
+          </>
+          )}
         </ResponsivePanel>
         </ResponsiveGrid>
       ) : (
@@ -311,9 +320,23 @@ export function WorkoutScreen() {
           ) : null}
 
           {selectedWorkout ? (
-            <WorkoutSessionCard workout={selectedWorkout} t={t} onSaveExercise={saveExercise} onCheckIn={doCheckIn} />
+            <WorkoutSessionCard
+              workout={selectedWorkout}
+              t={t}
+              onSaveExercise={saveExercise}
+              onCheckIn={doCheckIn}
+              onSkipToTomorrow={(sessionId) => moveWorkoutToDate(sessionId, addDaysToIso(todayIso, 1))}
+            />
           ) : null}
 
+          {hasUpcomingWorkouts ? (
+            <UpcomingWorkoutsCard
+              allowStartToday
+              expandable
+              title={t("workout.addAnother")}
+              subtitle={t("workout.upcomingPickHint")}
+            />
+          ) : (
           <Card style={styles.addAnotherCard}>
             <View style={styles.rowBetween}>
               <View style={styles.row}>
@@ -348,6 +371,7 @@ export function WorkoutScreen() {
               </View>
             )}
           </Card>
+          )}
         </View>
       )}
     </ScreenLayout>
@@ -358,12 +382,14 @@ function WorkoutSessionCard({
   workout,
   t,
   onSaveExercise,
-  onCheckIn
+  onCheckIn,
+  onSkipToTomorrow
 }: {
   workout: WorkoutWithExercises;
   t: (key: string, options?: Record<string, unknown>) => string;
   onSaveExercise: (params: { exerciseId: string; weightKg: number; setLogs: ExerciseSetLog[]; anxietyLevel: number | null; isCompleted: boolean }) => Promise<void>;
   onCheckIn: (translate: (key: string) => string, sessionId?: string, intensity?: number | null) => Promise<Achievement[]>;
+  onSkipToTomorrow: (sessionId: string) => Promise<void>;
 }) {
   const { colors, typography, isDark } = useTheme();
   const [queueIds, setQueueIds] = useState<string[]>([]);
@@ -371,6 +397,8 @@ function WorkoutSessionCard({
   const [finalizeOpen, setFinalizeOpen] = useState(false);
   const [effortValue, setEffortValue] = useState(5);
   const [finalizing, setFinalizing] = useState(false);
+  const [skipConfirmOpen, setSkipConfirmOpen] = useState(false);
+  const [skipping, setSkipping] = useState(false);
   const [pendingUnlocks, setPendingUnlocks] = useState<Achievement[]>([]);
   const [unlockTotalCount, setUnlockTotalCount] = useState(0);
   const [unlockModalVisible, setUnlockModalVisible] = useState(false);
@@ -490,6 +518,17 @@ function WorkoutSessionCard({
     }
   };
 
+  const handleSkipToTomorrow = async () => {
+    if (skipping) return;
+    setSkipping(true);
+    try {
+      await onSkipToTomorrow(workout.id);
+    } finally {
+      setSkipping(false);
+      setSkipConfirmOpen(false);
+    }
+  };
+
   const handleUnlockAchievement = () => {
     if (pendingUnlocks.length <= 1) {
       setPendingUnlocks([]);
@@ -515,6 +554,28 @@ function WorkoutSessionCard({
       </View>
 
       <ProgressBar value={progress} style={[styles.progressBar, { backgroundColor: colors.border }]} />
+
+      {!workout.checkedInAtIso ? (
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => setSkipConfirmOpen(true)}
+          style={[styles.skipDayButton, { borderColor: colors.border }]}
+        >
+          <MaterialCommunityIcons name="calendar-arrow-right" size={16} color={colors.textMuted} />
+          <Text style={{ color: colors.textMuted, fontFamily: typography.body }}>{t("workout.skipToTomorrow")}</Text>
+        </Pressable>
+      ) : null}
+
+      <ConfirmDialog
+        visible={skipConfirmOpen}
+        title={t("workout.skipToTomorrowTitle")}
+        message={t("workout.skipToTomorrowMessage")}
+        confirmLabel={t("workout.skipToTomorrow")}
+        cancelLabel={t("workout.cancel")}
+        busy={skipping}
+        onConfirm={() => void handleSkipToTomorrow()}
+        onCancel={() => setSkipConfirmOpen(false)}
+      />
 
       {showDoneState ? (
         <Card style={[styles.successCard, { borderColor: "#9AE6B4", backgroundColor: "#EAF7EE" }]}
@@ -841,6 +902,12 @@ function parseLocaleNumber(value: string) {
   return parsed;
 }
 
+function addDaysToIso(dateIso: string, days: number) {
+  const [year, month, day] = dateIso.split("-").map(Number);
+  const date = new Date(year, month - 1, day + days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
+}
+
 function formatTemplateWeight(exercise: TemplateExercise) {
   const label = exercise.defaultWeightLabel?.trim();
   if (label) {
@@ -1056,6 +1123,17 @@ const styles = StyleSheet.create({
     color: "#FFFFFF",
     fontSize: 13,
     fontWeight: "800"
+  },
+  skipDayButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    alignSelf: "flex-start",
+    borderWidth: 1,
+    borderRadius: 10,
+    paddingVertical: 6,
+    paddingHorizontal: 10
   },
   progressBar: {
     height: 14,

@@ -12,6 +12,11 @@ export const translations = {
       settings: "Ajustes"
     },
     workout: {
+      doToday: "Fazer hoje",
+      upcomingPickHint: "Escolha um dos proximos treinos para fazer hoje.",
+      skipToTomorrow: "Pular para amanha",
+      skipToTomorrowTitle: "Pular o treino de hoje?",
+      skipToTomorrowMessage: "O treino de hoje sera movido para amanha. Seu progresso nos exercicios fica salvo.",
       title: "Treino do Dia",
       emptyTitle: "Pronto para treinar?",
       emptySubtitle: "Voce ainda nao iniciou nenhum treino hoje. Vamos quebrar seus recordes!",
@@ -104,6 +109,8 @@ export const translations = {
       unlockProgress: "%{current} de %{total}"
     },
     plans: {
+      upcomingHint: "Treinos ja agendados (incluindo os enviados pelo JARVIS). Toque para ver os exercicios.",
+      upcomingEmpty: "Nenhum treino agendado para os proximos dias.",
       title: "Planejador",
       active: "ativos",
       newPlan: "Novo Plano",
@@ -273,6 +280,7 @@ export const translations = {
       }
     },
     settings: {
+      demoNotice: "Voce esta usando o perfil de teste. Os dados ficam so neste navegador/aparelho e sao apagados ao sair.",
       restoreNoBackup: "Sua conta ainda nao possui backup. Nada foi alterado.",
       restoreConfirmTitle: "Restaurar backup?",
       restoreConfirmMessage: "Os dados e ajustes deste aparelho serão substituídos pelo backup da sua conta. Esta ação não pode ser desfeita.",
@@ -342,6 +350,8 @@ export const translations = {
       noErrors: "Sem erros registrados."
     },
     login: {
+      demoProfile: "Entrar com perfil de teste",
+      demoHint: "Explore o app sem criar conta. Os dados ficam salvos so neste navegador.",
       heroBadge: "Rumo ao streak!",
       title: "Bem-vindo de volta!",
       subtitle: "Faca login para continuar sua jornada",
@@ -436,6 +446,11 @@ export const translations = {
       settings: "Settings"
     },
     workout: {
+      doToday: "Do today",
+      upcomingPickHint: "Pick one of the upcoming workouts to do today.",
+      skipToTomorrow: "Skip to tomorrow",
+      skipToTomorrowTitle: "Skip today's workout?",
+      skipToTomorrowMessage: "Today's workout will be moved to tomorrow. Your exercise progress is kept.",
       title: "Today's Workout",
       emptyTitle: "Ready to train?",
       emptySubtitle: "You haven't started any workout today. Let's break your records!",
@@ -527,6 +542,8 @@ export const translations = {
       unlockProgress: "%{current} of %{total}"
     },
     plans: {
+      upcomingHint: "Workouts already scheduled (including the ones sent by JARVIS). Tap to see the exercises.",
+      upcomingEmpty: "No workouts scheduled for the next days.",
       title: "Planner",
       active: "active",
       newPlan: "New Plan",
@@ -695,6 +712,7 @@ export const translations = {
       }
     },
     settings: {
+      demoNotice: "You are using the demo profile. Data stays only on this browser/device and is erased when you leave.",
       restoreNoBackup: "Your account has no backup yet. Nothing was changed.",
       restoreConfirmTitle: "Restore backup?",
       restoreConfirmMessage: "Data and settings on this device will be replaced with your account backup. This cannot be undone.",
@@ -764,6 +782,8 @@ export const translations = {
       noErrors: "No errors logged."
     },
     login: {
+      demoProfile: "Try the demo profile",
+      demoHint: "Explore the app without an account. Data stays only in this browser.",
       heroBadge: "Chase your streak",
       title: "Welcome back!",
       subtitle: "Sign in to continue your journey",
@@ -859,6 +879,11 @@ export const translations = {
       settings: "Ajustes"
     },
     workout: {
+      doToday: "Hacer hoy",
+      upcomingPickHint: "Elige uno de los proximos entrenamientos para hacer hoy.",
+      skipToTomorrow: "Pasar a manana",
+      skipToTomorrowTitle: "Saltar el entrenamiento de hoy?",
+      skipToTomorrowMessage: "El entrenamiento de hoy se movera a manana. Tu progreso en los ejercicios se mantiene.",
       title: "Entrenamiento de hoy",
       emptyTitle: "Listo para entrenar?",
       emptySubtitle: "Aun no iniciaste ningun entrenamiento hoy. Vamos a romper tus marcas!",
@@ -951,6 +976,8 @@ export const translations = {
       unlockProgress: "%{current} de %{total}"
     },
     plans: {
+      upcomingHint: "Entrenamientos ya programados (incluidos los enviados por JARVIS). Toca para ver los ejercicios.",
+      upcomingEmpty: "No hay entrenamientos programados para los proximos dias.",
       title: "Planificador",
       active: "activos",
       newPlan: "Nuevo Plan",
@@ -1120,6 +1147,7 @@ export const translations = {
       }
     },
     settings: {
+      demoNotice: "Estas usando el perfil de prueba. Los datos quedan solo en este navegador/dispositivo y se borran al salir.",
       restoreNoBackup: "Tu cuenta aun no tiene copia. No se cambio ningun dato.",
       restoreConfirmTitle: "Restaurar copia?",
       restoreConfirmMessage: "Los datos y ajustes de este dispositivo se reemplazarán por tu copia. No se puede deshacer.",
@@ -1189,6 +1217,8 @@ export const translations = {
       noErrors: "Sin errores registrados."
     },
     login: {
+      demoProfile: "Entrar con perfil de prueba",
+      demoHint: "Explora la app sin crear cuenta. Los datos quedan solo en este navegador.",
       heroBadge: "Persigue tu racha",
       title: "Bienvenido de vuelta!",
       subtitle: "Inicia sesion para continuar tu jornada",

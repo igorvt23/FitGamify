@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import { StackNavigationProp } from "@react-navigation/stack";
-import { ArrowRight, UserPlus } from "lucide-react-native";
+import { ArrowRight, FlaskConical, UserPlus } from "lucide-react-native";
 
 import { RootStackParamList } from "../navigation/RootNavigator";
 import { useAppContext } from "../state/AppContext";
@@ -18,7 +18,7 @@ export type LoginNav = StackNavigationProp<RootStackParamList, "Login">;
 export function LoginScreen() {
   const navigation = useNavigation<LoginNav>();
   const { t } = useI18n();
-  const { signIn, authUser } = useAppContext();
+  const { signIn, authUser, enterDemoProfile } = useAppContext();
   const { typography, isDark, colors } = useTheme();
   const palette = useMemo(() => ({
     ...(isDark ? darkPalette : lightPalette),
@@ -35,6 +35,18 @@ export function LoginScreen() {
       navigation.replace("MainTabs");
     }
   }, [authUser, navigation]);
+
+  const handleDemo = async () => {
+    setLoading(true);
+    setMessage("");
+    try {
+      await enterDemoProfile();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLoading(false);
+    }
+  };
 
   const handleSignIn = async () => {
     if (!email.trim() || !password.trim()) {
@@ -103,6 +115,17 @@ export function LoginScreen() {
           style={[styles.button, { backgroundColor: palette.cardBg, borderColor: palette.inputBorder }]}
           leftIcon={<UserPlus size={16} color={palette.label} />}
         />
+
+        <View style={[styles.demoDivider, { borderTopColor: palette.cardBorder }]} />
+        <Button
+          label={t("login.demoProfile")}
+          variant="secondary"
+          onPress={() => void handleDemo()}
+          disabled={loading}
+          style={[styles.button, { backgroundColor: palette.cardBg, borderColor: palette.primaryButton }]}
+          leftIcon={<FlaskConical size={16} color={palette.label} />}
+        />
+        <Text style={[styles.demoHint, { color: palette.subtitle, fontFamily: typography.body }]}>{t("login.demoHint")}</Text>
 
         {message ? (
           <Text style={[styles.message, { color: palette.errorText, borderColor: palette.errorBorder, backgroundColor: palette.errorBg }]}>
@@ -184,6 +207,14 @@ const styles = StyleSheet.create({
     marginTop: 4,
     minHeight: 54,
     borderRadius: 16
+  },
+  demoDivider: {
+    borderTopWidth: 1,
+    marginTop: 6
+  },
+  demoHint: {
+    fontSize: 12,
+    textAlign: "center"
   },
   message: {
     marginTop: 4,

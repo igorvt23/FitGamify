@@ -558,6 +558,114 @@ export async function checkInTodayWorkout(sessionId: string) {
   );
 }
 
+/**
+ * Move um treino ainda sem check-in para outra data (ex.: "fazer hoje" um treino futuro
+ * ou "pular para amanhã" o treino de hoje). Atualiza `updated_at_iso` para que a versão
+ * local vença o merge com o backup da nuvem / API do JARVIS.
+ */
+export async function rescheduleWorkout(sessionId: string, dateIso: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateIso)) {
+    throw new Error("Data invalida para reagendar o treino.");
+  }
+  const sessionIndex = await getNextSessionIndexForDate(dateIso);
+  const result = await db.runAsync(
+    "UPDATE workout_sessions SET date_iso = ?, session_index = ?, updated_at_iso = ? WHERE id = ? AND checked_in_at_iso IS NULL AND is_active = 1",
+    dateIso,
+    sessionIndex,
+    new Date().toISOString(),
+    sessionId
+  );
+  if (result.changes === 0) {
+    throw new Error("Este treino nao pode mais ser reagendado.");
+  }
+}
+
+/** Apaga todos os dados locais de treino (usado ao entrar/sair do perfil de teste). */
+export async function resetLocalData() {
+  await db.withTransactionAsync(async () => {
+    await db.execAsync(`
+      DELETE FROM exercises;
+      DELETE FROM workout_sessions;
+      DELETE FROM achievements;
+      DELETE FROM template_exercises;
+      DELETE FROM workout_templates;
+      DELETE FROM exercise_library;
+      DELETE FROM user_profile;
+      DELETE FROM app_settings WHERE key LIKE '${CLOUD_SYNC_PENDING_PREFIX}%' OR key LIKE '${CLOUD_SYNC_READY_PREFIX}%';
+    `);
+  });
+  await ensureProfileExists();
+  await ensureDefaultTemplates();
+}
+
+/**
+ * Cria um perfil de demonstração 100% local: planos A/B/C, histórico recente com check-ins,
+ * um treino para hoje e próximos treinos agendados.
+ */
+export async function seedDemoData(now = new Date()) {
+  await resetLocalData();
+  const profile = await getProfile();
+  await updateProfileDetails(profile.id, {
+    displayName: "Visitante",
+    fullName: "Perfil de Teste",
+    age: 26,
+    heightCm: 175,
+    weightKg: 74,
+    goal: "gain"
+  });
+
+  const templates = (await getTemplates()).filter((item) => item.isActive);
+  if (templates.length === 0) return;
+  const dayIso = (offset: number) => isoDateOnly(new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset));
+  const templateAt = (index: number) => templates[((index % templates.length) + templates.length) % templates.length];
+
+  // Histórico: 3 dias seguidos até ontem (streak 3) e alguns treinos antes disso.
+  const pastOffsets = [-12, -10, -8, -6, -3, -2, -1];
+  for (let index = 0; index < pastOffsets.length; index += 1) {
+    const dateIso = dayIso(pastOffsets[index]);
+    const workout = await createWorkoutForDate(dateIso, templateAt(index).id);
+    const checkedInAtIso = new Date(`${dateIso}T19:30:00`).toISOString();
+    for (const exercise of workout.exercises) {
+      const weightKg = 10 + index * 2.5;
+      const setLogs = exercise.setLogs.map((log) => ({ ...log, actualReps: log.targetReps, difficulty: index % 3 === 0 ? "hard" : "medium" }));
+      await db.runAsync(
+        "UPDATE exercises SET weight_kg = ?, intensity = ?, is_completed = 1, set_logs = ? WHERE id = ?",
+        weightKg,
+        index % 3 === 0 ? 9 : 6,
+        JSON.stringify(setLogs),
+        exercise.id
+      );
+    }
+    await db.runAsync(
+      "UPDATE workout_sessions SET checked_in_at_iso = ?, updated_at_iso = ? WHERE id = ?",
+      checkedInAtIso,
+      checkedInAtIso,
+      workout.id
+    );
+  }
+  await updateProfileStreak(profile.id, 3, new Date(`${dayIso(-1)}T19:30:00`).toISOString());
+  await insertAchievement({
+    id: cryptoRandomId(),
+    code: "first_checkin",
+    title: "Primeiro check-in",
+    detail: "Voce concluiu seu primeiro treino.",
+    unlockedAtIso: new Date(`${dayIso(-12)}T19:30:00`).toISOString()
+  });
+  await insertAchievement({
+    id: cryptoRandomId(),
+    code: "streak_3",
+    title: "Streak de 3 dias",
+    detail: "Treinou 3 dias seguidos.",
+    unlockedAtIso: new Date(`${dayIso(-1)}T19:30:00`).toISOString()
+  });
+
+  // Hoje e próximos dias.
+  const futureOffsets = [0, 1, 2, 4, 5, 7];
+  for (let index = 0; index < futureOffsets.length; index += 1) {
+    await createWorkoutForDate(dayIso(futureOffsets[index]), templateAt(pastOffsets.length + index).id);
+  }
+}
+
 export async function getAllSessions(includeInactive = false): Promise<WorkoutWithExercises[]> {
   const sessions = await db.getAllAsync<Omit<WorkoutSession, "isActive"> & { isActive: number }>(
     `SELECT id, date_iso as dateIso, session_index as sessionIndex, checked_in_at_iso as checkedInAtIso, template_id as templateId, template_name as templateName, muscle_group as muscleGroup, notes, workout_type as type, duration_minutes as durationMinutes, is_active as isActive, updated_at_iso as updatedAtIso FROM workout_sessions ${includeInactive ? "" : "WHERE is_active = 1"} ORDER BY date_iso ASC, session_index ASC`

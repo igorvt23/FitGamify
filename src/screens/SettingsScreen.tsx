@@ -47,6 +47,7 @@ export function SettingsScreen() {
     language,
     setLanguage,
     authUser,
+    isDemo,
     signIn,
     signOut,
     syncStatus,
@@ -385,7 +386,11 @@ export function SettingsScreen() {
             ) : null}
           </View>
 
-          {authUser && (
+          {isDemo ? (
+            <Text style={{ color: colors.warning, fontFamily: typography.body, marginTop: 14 }}>{t("settings.demoNotice")}</Text>
+          ) : null}
+
+          {authUser && !isDemo && (
             <View style={{ gap: 10, marginTop: 14 }}>
               <Text style={{ color: emailVerified ? colors.success : colors.warning, fontFamily: typography.title }}>
                 {t(emailVerified ? "auth.emailVerified" : "auth.emailUnverified")}
@@ -624,7 +629,7 @@ export function SettingsScreen() {
               {syncStatusLabel}
             </Text>
           </View>
-          <View style={styles.cloudActions}>
+          <View style={[styles.cloudActions, isDemo && { display: "none" }]}>
             <Button
               label={t("settings.restoreNow")}
               variant="outline"

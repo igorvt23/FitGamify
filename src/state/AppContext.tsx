@@ -1,5 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AppState, Platform, useColorScheme } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 import { mergeWorkoutBackups } from "../core/mergeBackup";
 import { resolveNewAchievements } from "../core/gamification";
@@ -45,6 +46,9 @@ import {
   insertAchievement,
   logError,
   reorderTemplate,
+  rescheduleWorkout,
+  resetLocalData,
+  seedDemoData,
   saveExerciseExecution,
   setWorkoutReminderSettings as saveWorkoutReminderSettings,
   setScheduleMode,
@@ -110,6 +114,9 @@ type AppContextData = {
   bootstrap: () => Promise<void>;
   ensureTodayWorkout: () => Promise<void>;
   createWorkoutFromTemplate: (templateId?: string | null) => Promise<void>;
+  moveWorkoutToDate: (sessionId: string, dateIso: string) => Promise<void>;
+  isDemo: boolean;
+  enterDemoProfile: () => Promise<void>;
   saveExercise: (params: { exerciseId: string; weightKg: number; setLogs: ExerciseSetLog[]; anxietyLevel: number | null; isCompleted: boolean }) => Promise<void>;
   doCheckIn: (translate: (key: string) => string, sessionId?: string, intensity?: number | null) => Promise<Achievement[]>;
   setTheme: (theme: AppTheme) => void;
@@ -173,6 +180,35 @@ const DEFAULT_WORKOUT_REMINDER_SETTINGS: WorkoutReminderSettings = {
   minute: 0,
   weekdays: [1, 2, 3, 4, 5]
 };
+
+export const DEMO_USER: AuthUser = { id: "demo", email: "perfil.teste@fitgamify.demo" };
+const DEMO_PROFILE_KEY = "fitgamify-demo-profile";
+
+function isDemoUserId(userId: string | null | undefined) {
+  return userId === DEMO_USER.id;
+}
+
+async function isDemoProfileActive() {
+  try {
+    return (await AsyncStorage.getItem(DEMO_PROFILE_KEY)) === "1";
+  } catch {
+    return false;
+  }
+}
+
+/** No web, `?demo` na URL abre direto o perfil de teste (link do portfólio). */
+function consumeDemoUrlFlag() {
+  if (Platform.OS !== "web" || typeof window === "undefined") return false;
+  try {
+    const url = new URL(window.location.href);
+    if (!url.searchParams.has("demo")) return false;
+    url.searchParams.delete("demo");
+    window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function todayIso() {
   const date = new Date();
@@ -295,7 +331,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     syncTimer.current = setTimeout(() => {
       syncTimer.current = null;
       const userId = authUserRef.current?.id;
-      if (!userId) return;
+      if (!userId || isDemoUserId(userId)) return;
       void runCloudSyncAttempt(userId).then((result) => {
         if (result === "clean") {
           if (reconcileRemote) {
@@ -319,7 +355,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
 
   const scheduleSync = useCallback((delayMs = 2000) => {
     const userId = authUserRef.current?.id;
-    if (!userId || restoringBackupRef.current) return;
+    if (!userId || isDemoUserId(userId) || restoringBackupRef.current) return;
     const token = newCloudSyncToken();
     setSyncStatus("pending");
     syncMarkerWritesRef.current = syncMarkerWritesRef.current
@@ -397,7 +433,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       getTemplates(),
       getTodayTemplate(),
       getExerciseLibrary(),
-      getCurrentAuthUser(),
+      isDemoProfileActive().then((demo) => (demo ? DEMO_USER : getCurrentAuthUser())),
       getSuggestedTemplatesForDate(todayIso())
     ]);
     const ownerId = sessionUser?.id ?? "local";
@@ -453,7 +489,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const pullRemoteWorkouts = useCallback(async (userId: string) => {
-    if (remoteBackupPullInFlightRef.current || restoringBackupRef.current) return;
+    if (isDemoUserId(userId) || remoteBackupPullInFlightRef.current || restoringBackupRef.current) return;
     remoteBackupPullInFlightRef.current = true;
     try {
       await syncMarkerWritesRef.current.catch(() => undefined);
@@ -523,6 +559,10 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const bootstrap = useCallback(async () => {
     setLoading(true);
     try {
+      if (consumeDemoUrlFlag() && !(await isDemoProfileActive()) && !(await getCurrentAuthUser().catch(() => null))) {
+        await seedDemoData();
+        await AsyncStorage.setItem(DEMO_PROFILE_KEY, "1");
+      }
       await refreshAll();
     } catch (error) {
       const message = error instanceof Error ? error.message : "Erro desconhecido";
@@ -573,7 +613,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     retryDelayRef.current = 5000;
     syncFailureLoggedRef.current = false;
-    if (!activeUserId) {
+    if (!activeUserId || isDemoUserId(activeUserId)) {
       setSyncStatus("local");
       return;
     }
@@ -632,7 +672,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const requestCloudSync = useCallback(() => scheduleSync(), [scheduleSync]);
 
   const restoreBackupNow = useCallback(async () => {
-    if (!authUser) {
+    if (!authUser || isDemoUserId(authUser.id)) {
       throw new Error("Voce precisa estar logado para restaurar backup.");
     }
     if (syncTimer.current) {
@@ -702,6 +742,27 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshAll, syncAfterChange]
   );
+
+  const moveWorkoutToDate = useCallback(
+    async (sessionId: string, dateIso: string) => {
+      try {
+        await rescheduleWorkout(sessionId, dateIso);
+        await refreshAll();
+        await syncAfterChange();
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Falha ao reagendar treino";
+        await logError("reschedule-workout", message);
+        setErrors(await getRecentErrors());
+      }
+    },
+    [refreshAll, syncAfterChange]
+  );
+
+  const enterDemoProfile = useCallback(async () => {
+    await seedDemoData();
+    await AsyncStorage.setItem(DEMO_PROFILE_KEY, "1");
+    await refreshAll();
+  }, [refreshAll]);
 
   const saveExercise = useCallback(
     async (params: { exerciseId: string; weightKg: number; setLogs: ExerciseSetLog[]; anxietyLevel: number | null; isCompleted: boolean }) => {
@@ -985,13 +1046,21 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const signOut = useCallback(async () => {
-    await signOutCloud();
     if (syncTimer.current) {
       clearTimeout(syncTimer.current);
       syncTimer.current = null;
     }
+    if (isDemoUserId(authUserRef.current?.id)) {
+      // Sair do perfil de teste apaga os dados de demonstração deste navegador/aparelho.
+      await AsyncStorage.removeItem(DEMO_PROFILE_KEY);
+      await resetLocalData();
+      setAuthUser(null);
+      await refreshAll();
+      return;
+    }
+    await signOutCloud();
     setAuthUser(null);
-  }, []);
+  }, [refreshAll]);
 
   const updateProfile = useCallback(
     async (params: {
@@ -1061,6 +1130,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bootstrap,
       ensureTodayWorkout,
       createWorkoutFromTemplate,
+      moveWorkoutToDate,
+      isDemo: isDemoUserId(authUser?.id),
+      enterDemoProfile,
       saveExercise,
       doCheckIn,
       setTheme: updateTheme,
@@ -1110,6 +1182,8 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
       bootstrap,
       ensureTodayWorkout,
       createWorkoutFromTemplate,
+      moveWorkoutToDate,
+      enterDemoProfile,
       saveExercise,
       doCheckIn,
       updateTheme,

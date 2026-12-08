@@ -8,6 +8,7 @@ import { Button } from "../components/ui/Button";
 import { Card } from "../components/ui/Card";
 import { Input } from "../components/ui/Input";
 import { MuscleSelector } from "../components/MuscleSelector";
+import { UpcomingWorkoutsCard } from "../components/UpcomingWorkoutsCard";
 import { TEMPLATE_REFRESH_INTERVAL_MONTHS, getTemplatesNeedingRefresh } from "../core/templateRefresh";
 import { useI18n } from "../i18n";
 import { useAppContext } from "../state/AppContext";
@@ -394,6 +395,13 @@ export function PlansScreen() {
           </Text>
         </Card>
       ) : null}
+
+      <UpcomingWorkoutsCard
+        allowStartToday
+        expandable
+        subtitle={t("plans.upcomingHint")}
+        emptyText={t("plans.upcomingEmpty")}
+      />
 
       <Card style={{ ...styles.newPlanCard, borderColor: colors.primarySoft }}>
         <Pressable onPress={() => setShowNewPlanCard((current) => !current)} style={styles.rowBetween}>

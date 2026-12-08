@@ -27,6 +27,13 @@ Use estas paths para as imagens que voce enviou:
 - `docs/screenshots/tela-home-planos.png`
 - `docs/screenshots/tela-desempenho-dashboard.png`
 
+## Perfil de teste (portfólio)
+
+Na tela de login há o botão **Entrar com perfil de teste**, que abre o app direto na home sem criar conta. No web, o link `https://<seu-domínio>/?demo` faz o mesmo automaticamente.
+
+- Os dados de demonstração (planos, histórico, streak e próximos treinos) ficam salvos só no navegador/aparelho de quem usa; nada vai para a nuvem.
+- Ao tocar em **Sair** em Ajustes, os dados de teste são apagados e o app volta ao login.
+
 ## Regras de negócio
 
 As regras do app (check-in, sequência, conquistas, níveis do mascote, backup etc.) estão documentadas em [docs/REGRAS_DE_NEGOCIO.md](./docs/REGRAS_DE_NEGOCIO.md).

@@ -5,8 +5,8 @@ import { syncChallengeDay } from "../services/community";
 import { useAppContext } from "../state/AppContext";
 
 export function CommunitySync() {
-  const { authUser, sessions } = useAppContext();
-  const uid = authUser?.id;
+  const { authUser, sessions, isDemo } = useAppContext();
+  const uid = isDemo ? undefined : authUser?.id;
   const completedAt = useMemo(() => latestXpCheckIn(sessions), [sessions]);
   useEffect(() => {
     if (!uid || !completedAt) return;
